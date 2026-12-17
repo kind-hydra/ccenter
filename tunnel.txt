@@ -1,1 +1,1 @@
-https://belongs-antibody-charlotte-add.trycloudflare.com
+https://api.trycloudflare.com
