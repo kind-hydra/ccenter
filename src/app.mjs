@@ -6,8 +6,15 @@ let tunnel = "";
 const $ = (id) => document.getElementById(id);
 const log = (s) => { $("log").textContent += s + "\n"; $("log").scrollTop = 1e9; };
 
-async function refreshTunnel() {
-  const r = await fetch(RAW_URL + "?v=" + Date.now(), { cache: "no-store" });
+let lastRefresh = 0;
+async function refreshTunnel(throttle) {
+  const now = Date.now();
+  if (throttle && now - lastRefresh < 15000) return;
+  lastRefresh = now;
+  const r = await fetch(RAW_URL + "&v=" + now, {
+    cache: "no-store",
+    headers: { "Accept": "application/vnd.github.raw+json" }
+  });
   if (!r.ok) throw new Error("tunnel file not published yet (HTTP " + r.status + ")");
   tunnel = (await r.text()).trim();
   $("tunnel").textContent = tunnel;
@@ -45,7 +52,7 @@ async function run() {
         lat.push(r.ms); ok++;
       } catch (e) {
         fail++; log("req fail: " + e.message);
-        if (/fetch|network|HTTP 5/i.test(e.message)) { try { await refreshTunnel(); } catch (_) {} }
+        if (/fetch|network|HTTP 5/i.test(e.message)) { try { await refreshTunnel(true); } catch (_) {} }
       }
       $("stats").textContent = "progress " + (ok + fail) + "/" + N;
     }
