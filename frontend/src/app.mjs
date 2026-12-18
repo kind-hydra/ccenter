@@ -43,7 +43,7 @@ async function retry(fn, what) {
 }
 
 const DNS_DEFAULT = 15000;
-let dns = { host: "", ip: "", expires: 0 }, dohBlocked = false;
+let dns = { host: "", ip: "", expires: 0 }, dohBlocked = false, standardDns = false;
 const pick = j => { const a = (j.Answer || []).find(x => x.type === 1); return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null; };
 async function doh(host) {
   if (dohBlocked) throw new Error("DoH blocked on this network");
@@ -52,6 +52,7 @@ async function doh(host) {
   dohBlocked = true; throw new Error("DoH unreachable");
 }
 async function dnsReady(host) {
+  if (standardDns) return;
   stage("Connecting to tunnel", "Resolving DNS (DoH)");
   let n = 0;
   for (;;) {
@@ -62,11 +63,17 @@ async function dnsReady(host) {
     n++; progress(Math.min(45 + n * 4, 70));
     log(`dns: attempt ${n} failed (${err ? "resolvers unreachable" : "NXDOMAIN"})`);
     setError(true);
-    if (err) return;
+    if (err) {
+      stage("Connecting to tunnel", "DoH resolvers are blocked on this network");
+      $("dnsfallback").hidden = false; sizeWrap();
+      await new Promise(r => { $("dnsfallback").onclick = () => { standardDns = true; $("dnsfallback").hidden = true; setError(false); sizeWrap(); r(); }; });
+      return;
+    }
     await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");
   }
 }
 async function refreshDns() {
+  if (standardDns) return;
   const host = tunnel.replace("https://", "");
   if (dns.host === host && dns.expires > Date.now()) return;
   try { const r = await doh(host); if (r) dns = { host, ip: r.ip, expires: Date.now() + r.ttl }; } catch (_) {}
