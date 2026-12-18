@@ -2353,7 +2353,7 @@
     return msg;
   }
 
-  // config.mjs
+  // src/config.mjs
   var OWNER = "kind-hydra";
   var REPO = "ccenter";
   var SITE_ORIGIN = "https://" + OWNER + ".github.io";

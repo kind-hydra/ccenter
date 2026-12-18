@@ -53,7 +53,7 @@ fn keygen() -> Result<()> {
     std::fs::create_dir_all("keys")?;
     std::fs::write("keys/laptop.key", format!("{sk}\n"))?;
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions("keys/laptop.key", std::fs::Permissions::from_mode(0o600))?; }
-    std::fs::write("src/pinned.mjs", format!("export const LAPTOP_PUB_B64 = \"{pk}\";\n"))?;
+    std::fs::write("frontend/src/pinned.mjs", format!("export const LAPTOP_PUB_B64 = \"{pk}\";\n"))?;
     log::log("ok", "keypair written — rebuild + push the frontend");
     Ok(())
 }

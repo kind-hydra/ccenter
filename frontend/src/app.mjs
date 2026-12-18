@@ -1,5 +1,5 @@
 import { newSession, seal, open } from "./secure.mjs";
-import { RAW_URL } from "../config.mjs";
+import { RAW_URL } from "./config.mjs";
 
 const eph = newSession();
 let tunnel = "";

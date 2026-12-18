@@ -1,0 +1,28 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self';
+               connect-src 'self' https://raw.githubusercontent.com https://api.github.com https://cdn.jsdelivr.net https://*.trycloudflare.com;
+               base-uri 'none'; form-action 'none'">
+<title>E2E stress test</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<h1>Encrypted tunnel stress test</h1>
+<p>tunnel: <code id="tunnel">…</code></p>
+<label>requests <input id="n" type="number" value="200"></label>
+<label>concurrency <input id="c" type="number" value="8"></label>
+<label>payload bytes <input id="size" type="number" value="1024"></label>
+<div>
+  <button id="start">Start</button>
+  <button id="tamper">Tamper test</button>
+  <button id="replay">Replay test</button>
+</div>
+<pre id="stats"></pre>
+<pre id="log"></pre>
+<script src="app.js"></script>
+</body>
+</html>
