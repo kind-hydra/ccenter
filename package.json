@@ -4,9 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "esbuild src/app.mjs --bundle --format=iife --target=es2020 --outfile=docs/app.js",
-    "rpc": "node server/rpc.mjs",
-    "tunnel": "node server/tunnel.mjs",
-    "start": "systemd-inhibit --what=idle:sleep --why=ccenter node server/start.mjs"
+    "start": "systemd-inhibit --what=idle:sleep --why=ccenter cargo run --release --manifest-path laptop/Cargo.toml -- run",
+    "doctor": "cargo run --release --manifest-path laptop/Cargo.toml -- doctor"
   },
   "dependencies": {
     "tweetnacl": "^1.0.3",
