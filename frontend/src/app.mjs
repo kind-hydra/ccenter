@@ -33,6 +33,17 @@ function tick() {
 const progress = t => { target = t; if (!raf) raf = requestAnimationFrame(tick); };
 const stage = (t, d) => { $("stage-title").textContent = t; $("stage-detail").textContent = d; };
 const log = s => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
+let lastRediscover = 0;
+async function rediscover() {
+  const now = Date.now();
+  if (now - lastRediscover < 5000) return;
+  lastRediscover = now;
+  try {
+    const r = await fetch(RAW_URL + "?v=" + now);
+    if (r.ok) { const t = (await r.text()).trim();
+      if (t.startsWith("https://") && t !== tunnel) { tunnel = t; log("tunnel: re-discovered " + t.replace("https://", "")); } }
+  } catch (_) {}
+}
 async function countdown(ms, prefix) {
   const title = $("stage-title").textContent, end = performance.now() + ms;
   await new Promise(res => { const f = () => { const left = Math.max(0, end - performance.now()); stage(title, `${prefix} ${(left / 1000).toFixed(1)}s`); left <= 0 ? res() : requestAnimationFrame(f); }; f(); });
@@ -41,7 +52,7 @@ async function retry(fn, what) {
   let n = 0;
   for (;;) {
     try { const r = await fn(); setError(false); return r; }
-    catch (e) { n++; setError(true); log(`${what}: ${e.message}`); const delay = Math.min(1000 * 2 ** (n - 1), 30000); await countdown(delay, `${what}: ${e.message} · retry ${n} in`); }
+    catch (e) { n++; setError(true); log(`${what}: ${e.message}`); if (what !== "jsDelivr") await rediscover(); const delay = Math.min(1000 * 2 ** (n - 1), 30000); await countdown(delay, `${what}: ${e.message} · retry ${n} in`); }
   }
 }
 
@@ -108,7 +119,7 @@ async function run() {
         const r = await rpc({ path: "/echo", i, pad: "x".repeat(size) });
         if (r.msg.data.i !== i) throw new Error("echo mismatch");
         lat.push(r.ms); ok++;
-      } catch (e) { fail++; setError(true); log("fail: " + e.message); $("dot").className = "dot down"; }
+      } catch (e) { fail++; setError(true); log("fail: " + e.message); $("dot").className = "dot down"; await rediscover(); }
       $("ok").textContent = ok; $("fail").textContent = fail;
     }
   }
