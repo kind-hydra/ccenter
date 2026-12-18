@@ -11,7 +11,7 @@ async function refreshTunnel(throttle) {
   const now = Date.now();
   if (throttle && now - lastRefresh < 5000) return;
   lastRefresh = now;
-  const r = await fetch(RAW_URL, { cache: "no-store" });
+  const r = await fetch(RAW_URL + "?v=" + Date.now());
   if (!r.ok) throw new Error("tunnel file not published yet (HTTP " + r.status + ")");
   tunnel = (await r.text()).trim();
   $("tunnel").textContent = tunnel;
