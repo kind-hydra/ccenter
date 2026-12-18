@@ -1,54 +1,76 @@
 import { init, newSession, seal, open, certInfo } from "./secure.mjs";
 import { RAW_URL } from "./config.mjs";
-const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 let sess, tunnel = "";
 
+/* ---- cross-platform parallax: mouse + touch + tilt ---- */
 const bg = document.querySelector(".bg");
-if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-  let r = 0;
-  addEventListener("mousemove", e => {
-    if (r) return;
-    r = requestAnimationFrame(() => {
-      bg.style.setProperty("--mx", (e.clientX / innerWidth - .5) * 2);
-      bg.style.setProperty("--my", (e.clientY / innerHeight - .5) * 2);
-      r = 0;
-    });
-  }, { passive: true });
-}
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let pr = 0;
+const queue = (x, y) => { if (pr || reduce) return; pr = requestAnimationFrame(() => { bg.style.setProperty("--mx", x); bg.style.setProperty("--my", y); pr = 0; }); };
+addEventListener("mousemove", e => queue((e.clientX / innerWidth - .5) * 2, (e.clientY / innerHeight - .5) * 2), { passive: true });
+addEventListener("touchmove", e => { const t = e.touches[0]; if (t) queue((t.clientX / innerWidth - .5) * 2, (t.clientY / innerHeight - .5) * 2); }, { passive: true });
+if (window.DeviceOrientationEvent) addEventListener("deviceorientation", e => {
+  if (e.gamma == null || e.beta == null) return;
+  queue(Math.max(-1, Math.min(1, e.gamma / 30)), Math.max(-1, Math.min(1, (e.beta - 45) / 30)));
+}, { passive: true });
 
+/* ---- fluid box resize ---- */
+const wrap = document.querySelector(".wrap");
+const sizeWrap = () => { const a = document.querySelector(".view.active"); if (a) wrap.style.height = a.offsetHeight + "px"; };
+new ResizeObserver(sizeWrap).observe($("loader"));
+new ResizeObserver(sizeWrap).observe($("app"));
+addEventListener("resize", sizeWrap, { passive: true });
+sizeWrap();
+
+/* ---- progress + smooth countdown ---- */
 let cur = 0, target = 0, raf = 0;
 function tick() {
   cur += (target - cur) * .14;
   if (Math.abs(target - cur) < .5) cur = target;
-  $("bar").style.width = cur + "%";
-  $("pct").textContent = Math.round(cur) + "%";
+  $("bar").style.width = cur + "%"; $("pct").textContent = Math.round(cur) + "%";
   raf = cur !== target ? requestAnimationFrame(tick) : 0;
 }
 const progress = t => { target = t; if (!raf) raf = requestAnimationFrame(tick); };
 const stage = (t, d) => { $("stage-title").textContent = t; $("stage-detail").textContent = d; };
-
+async function countdown(ms, prefix) {
+  const title = $("stage-title").textContent, end = performance.now() + ms;
+  await new Promise(res => { const f = () => { const left = Math.max(0, end - performance.now()); stage(title, `${prefix} ${(left / 1000).toFixed(3)}s`); left <= 0 ? res() : requestAnimationFrame(f); }; f(); });
+}
 async function retry(fn, what) {
   let n = 0;
   for (;;) {
     try { return await fn(); }
-    catch (e) {
-      n++;
-      const delay = Math.min(1000 * 2 ** (n - 1), 30000);
-      const title = $("stage-title").textContent;
-      const prefix = `${what}: ${e.message} · retry ${n} in `;
-      const end = performance.now() + delay;
-      await new Promise(res => {
-        const frame = () => {
-          const left = Math.max(0, end - performance.now());
-          stage(title, prefix + (left / 1000).toFixed(3) + "s");
-          if (left <= 0) res(); else requestAnimationFrame(frame);
-        };
-        frame();
-      });
-    }
+    catch (e) { n++; const delay = Math.min(1000 * 2 ** (n - 1), 30000); await countdown(delay, `${what}: ${e.message} · retry ${n} in`); }
   }
 }
+
+/* ---- true DoH DNS, TTL-aware, 15s default ---- */
+const DNS_DEFAULT = 15000;
+let dns = { host: "", ip: "", expires: 0 };
+async function doh(host) {
+  const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: "application/dns-json" } });
+  if (!r.ok) throw new Error("DoH HTTP " + r.status);
+  const j = await r.json();
+  const a = (j.Answer || []).find(x => x.type === 1);
+  return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null;
+}
+async function dnsReady(host) {
+  stage("Connecting to tunnel", "Resolving DNS (DoH)");
+  for (;;) {
+    if (dns.host === host && dns.expires > Date.now()) return;
+    let res = null; try { res = await doh(host); } catch (_) {}
+    if (res) { dns = { host, ip: res.ip, expires: Date.now() + res.ttl }; return; }
+    await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");
+  }
+}
+async function refreshDns() {
+  const host = tunnel.replace("https://", "");
+  if (dns.host === host && dns.expires > Date.now()) return;
+  try { const r = await doh(host); if (r) dns = { host, ip: r.ip, expires: Date.now() + r.ttl }; } catch (_) {}
+}
+
 async function discover() {
   stage("Connecting to jsDelivr", "Fetching tunnel.txt");
   progress(15);
@@ -61,20 +83,18 @@ async function discover() {
     if (!t.startsWith("https://")) throw new Error("malformed tunnel.txt");
     return t;
   }, "jsDelivr");
-  progress(50);
+  progress(45);
 }
 async function trust() {
   const { pub, fp } = certInfo();
   if (localStorage.getItem("ccenter.pin") === fp) return;
   stage("Connecting to tunnel", "First connection — verify the laptop key");
-  $("fp").textContent = fp;
-  $("pubkey").textContent = pub;
-  $("trust").hidden = false;
-  await new Promise(res => { $("trustbtn").onclick = () => { localStorage.setItem("ccenter.pin", fp); $("trust").hidden = true; res(); }; });
+  $("fp").textContent = fp; $("pubkey").textContent = pub; $("trust").hidden = false; sizeWrap();
+  await new Promise(res => { $("trustbtn").onclick = () => { localStorage.setItem("ccenter.pin", fp); $("trust").hidden = true; sizeWrap(); res(); }; });
 }
 async function verify() {
   stage("Connecting to tunnel", "Verifying connection");
-  progress(65);
+  progress(75);
   await retry(async () => {
     const wire = seal(sess, { path: "/echo", i: 0, pad: "x" });
     const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(wire) });
@@ -94,6 +114,7 @@ async function rpc(payload) {
   return { ms: performance.now() - t0, msg: open(sess, await res.json(), wire.n) };
 }
 async function run() {
+  await refreshDns();
   const N = +$("n").value, C = +$("c").value, size = +$("size").value;
   $("start").disabled = true;
   const lat = []; let ok = 0, fail = 0, next = 0;
@@ -135,22 +156,20 @@ async function replay() {
 }
 async function boot() {
   try {
-    await init();
-    sess = newSession();
+    await init(); sess = newSession();
     await discover();
     await trust();
+    await dnsReady(tunnel.replace("https://", ""));
     await verify();
     await sleep(400);
     $("tunnel").textContent = tunnel.replace("https://", "");
     $("dot").className = "dot up";
     $("loader").classList.remove("active");
     $("app").classList.add("active");
+    sizeWrap();
     $("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; });
     $("tamper").onclick = () => tamper().catch(e => log("error: " + e.message));
     $("replay").onclick = () => replay().catch(e => log("error: " + e.message));
-  } catch (e) {
-    stage("Failed", e.message);
-    $("stage-detail").classList.add("err");
-  }
+  } catch (e) { stage("Failed", e.message); $("stage-detail").classList.add("err"); }
 }
 boot();
