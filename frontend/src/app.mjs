@@ -5,17 +5,21 @@ const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let sess, tunnel = "";
 
+const setBig = (v, l) => { $("big").textContent = v; $("big-label").textContent = l; };
 let cur = 0, target = 0, raf = 0;
 function tick() {
   cur += (target - cur) * 0.14;
   if (Math.abs(target - cur) < 0.5) cur = target;
-  $("bar").style.width = cur + "%";
-  $("pct").textContent = Math.round(cur) + "%";
+  setBig(Math.round(cur), "%");
   raf = cur !== target ? requestAnimationFrame(tick) : 0;
 }
 const progress = (t) => { target = t; if (!raf) raf = requestAnimationFrame(tick); };
 const stage = (t, d) => { $("stage-title").textContent = t; $("stage-detail").textContent = d; };
 
+async function countdown(secs) {
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  for (let s = secs; s > 0; s--) { setBig(s, "s"); await sleep(1000); }
+}
 async function retry(fn, what) {
   let n = 0;
   for (;;) {
@@ -23,8 +27,8 @@ async function retry(fn, what) {
     catch (e) {
       n++;
       const delay = Math.min(1000 * 2 ** (n - 1), 30000);
-      stage($("stage-title").textContent, `${what}: ${e.message} · retry ${n} in ${Math.round(delay / 1000)}s`);
-      await sleep(delay);
+      stage($("stage-title").textContent, `${what}: ${e.message} · retry ${n}`);
+      await countdown(Math.round(delay / 1000));
     }
   }
 }
@@ -43,7 +47,6 @@ async function discover() {
   }, "jsDelivr");
   progress(50);
 }
-
 async function trust() {
   const { pub, fp } = certInfo();
   if (localStorage.getItem("ccenter.pin") === fp) return;
@@ -53,7 +56,6 @@ async function trust() {
   $("trust").hidden = false;
   await new Promise(res => { $("trustbtn").onclick = () => { localStorage.setItem("ccenter.pin", fp); $("trust").hidden = true; res(); }; });
 }
-
 async function verify() {
   stage("Connecting to tunnel", "Verifying connection");
   progress(65);

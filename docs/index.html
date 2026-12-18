@@ -15,12 +15,16 @@
 <body>
 <div class="wrap">
   <section id="loader" class="view active">
-    <div class="card">
-      <div class="spinner" aria-hidden="true"></div>
+    <div class="loader-inner">
+      <div class="dial">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+          <circle class="track" cx="60" cy="60" r="52"/>
+          <circle class="arc" cx="60" cy="60" r="52"/>
+        </svg>
+        <div class="dial-center"><span id="big">0</span><small id="big-label">%</small></div>
+      </div>
       <h2 id="stage-title">Starting</h2>
       <p id="stage-detail" class="detail">Preparing secure channel…</p>
-      <div class="progress"><div id="bar"></div></div>
-      <span id="pct" class="pct">0%</span>
       <div id="trust" hidden>
         <p class="q">Do you trust this public key?</p>
         <code id="fp" class="fp"></code>
