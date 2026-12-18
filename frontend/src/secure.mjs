@@ -1,4 +1,4 @@
-import sodium from "libsodium-wrappers";
+import sodium from "../node_modules/libsodium-wrappers/dist/modules/libsodium-wrappers.js";
 import { LAPTOP_PUB_B64 } from "./pinned.mjs";
 const B64 = () => sodium.base64_variants.ORIGINAL;
 let PUB;
