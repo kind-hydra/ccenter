@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
-               connect-src 'self' https://cdn.jsdelivr.net https://cloudflare-dns.com https://dns.google https://*.trycloudflare.com;
+               connect-src 'self' https://cdn.jsdelivr.net https://*.trycloudflare.com;
                img-src 'self' data:; base-uri 'none'; form-action 'none';
                upgrade-insecure-requests; require-trusted-types-for 'script'">
 <title>ccenter</title>
@@ -26,7 +26,6 @@
       <p id="stage-detail" class="detail">Preparing secure channel…</p>
       <div class="progress"><div id="bar"></div></div>
       <span id="pct" class="pct">0%</span>
-      <button id="dnsfallback" class="primary" hidden>Use standard DNS</button>
       <div id="trust" hidden>
         <p class="q">Do you trust this public key?</p>
         <code id="fp" class="fp"></code>
