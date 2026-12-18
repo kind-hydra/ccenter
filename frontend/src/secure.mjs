@@ -21,5 +21,6 @@ export function open(sess, wire, expectRid) {
   return msg;
 }
 export function certInfo() {
-  return { pub: LAPTOP_PUB_B64, fp: sodium.to_hex(sodium.crypto_hash(PUB).slice(0, 16)).match(/.{4}/g).join(" ") };
+  const bytes = sodium.from_base64(LAPTOP_PUB_B64, B64());
+  return { pub: sodium.to_hex(bytes), fp: sodium.to_hex(sodium.crypto_hash(PUB).slice(0, 16)).match(/.{4}/g).join(" ") };
 }

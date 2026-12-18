@@ -1,25 +1,33 @@
 import { init, newSession, seal, open, certInfo } from "./secure.mjs";
 import { RAW_URL } from "./config.mjs";
-
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let sess, tunnel = "";
 
-const setBig = (v, l) => { $("big").textContent = v; $("big-label").textContent = l; };
+const bg = document.querySelector(".bg");
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  let r = 0;
+  addEventListener("mousemove", e => {
+    if (r) return;
+    r = requestAnimationFrame(() => {
+      bg.style.setProperty("--mx", (e.clientX / innerWidth - .5) * 2);
+      bg.style.setProperty("--my", (e.clientY / innerHeight - .5) * 2);
+      r = 0;
+    });
+  }, { passive: true });
+}
+
 let cur = 0, target = 0, raf = 0;
 function tick() {
-  cur += (target - cur) * 0.14;
-  if (Math.abs(target - cur) < 0.5) cur = target;
-  setBig(Math.round(cur), "%");
+  cur += (target - cur) * .14;
+  if (Math.abs(target - cur) < .5) cur = target;
+  $("bar").style.width = cur + "%";
+  $("pct").textContent = Math.round(cur) + "%";
   raf = cur !== target ? requestAnimationFrame(tick) : 0;
 }
-const progress = (t) => { target = t; if (!raf) raf = requestAnimationFrame(tick); };
+const progress = t => { target = t; if (!raf) raf = requestAnimationFrame(tick); };
 const stage = (t, d) => { $("stage-title").textContent = t; $("stage-detail").textContent = d; };
 
-async function countdown(secs) {
-  if (raf) { cancelAnimationFrame(raf); raf = 0; }
-  for (let s = secs; s > 0; s--) { setBig(s, "s"); await sleep(1000); }
-}
 async function retry(fn, what) {
   let n = 0;
   for (;;) {
@@ -27,12 +35,14 @@ async function retry(fn, what) {
     catch (e) {
       n++;
       const delay = Math.min(1000 * 2 ** (n - 1), 30000);
-      stage($("stage-title").textContent, `${what}: ${e.message} · retry ${n}`);
-      await countdown(Math.round(delay / 1000));
+      const title = $("stage-title").textContent;
+      for (let s = Math.round(delay / 1000); s > 0; s--) {
+        stage(title, `${what}: ${e.message} · retry ${n} in ${s}s`);
+        await sleep(1000);
+      }
     }
   }
 }
-
 async function discover() {
   stage("Connecting to jsDelivr", "Fetching tunnel.txt");
   progress(15);
@@ -68,7 +78,7 @@ async function verify() {
   progress(100);
 }
 
-const log = (s) => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
+const log = s => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
 const pctile = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0;
 async function rpc(payload) {
   const wire = seal(sess, payload);
@@ -117,7 +127,6 @@ async function replay() {
   const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
   $("secresult").textContent = a.ok && b.status === 400 ? "replay: rejected ✓" : "replay: UNEXPECTED " + a.status + "/" + b.status;
 }
-
 async function boot() {
   try {
     await init();
