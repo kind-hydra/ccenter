@@ -1,13 +1,12 @@
-import { newSession, seal, open } from "./secure.mjs";
+import { init, newSession, seal, open } from "./secure.mjs";
 import { RAW_URL } from "./config.mjs";
 
-const sess = newSession();
-let tunnel = "";
 const $ = (id) => document.getElementById(id);
 const log = (s) => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
 const setDot = (s) => { $("dot").className = "dot " + s; };
+const pct = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0;
+let sess, tunnel = "", lastRefresh = 0;
 
-let lastRefresh = 0;
 async function refreshTunnel(throttle) {
   const now = Date.now();
   if (throttle && now - lastRefresh < 5000) return;
@@ -25,8 +24,6 @@ async function rpc(payload) {
   if (!res.ok) throw new Error("HTTP " + res.status);
   return { ms: performance.now() - t0, msg: open(sess, await res.json(), wire.n) };
 }
-const pct = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0;
-
 async function run() {
   const N = +$("n").value, C = +$("c").value, size = +$("size").value;
   $("start").disabled = true;
@@ -73,7 +70,12 @@ async function replay() {
   const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
   $("secresult").textContent = a.ok && b.status === 400 ? "replay: rejected ✓" : "replay: UNEXPECTED " + a.status + "/" + b.status;
 }
-$("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; setDot("down"); });
-$("tamper").onclick = () => tamper().catch(e => log("error: " + e.message));
-$("replay").onclick = () => replay().catch(e => log("error: " + e.message));
-refreshTunnel().catch(e => { log("waiting: " + e.message); setDot("down"); });
+async function main() {
+  await init();
+  sess = newSession();
+  $("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; setDot("down"); });
+  $("tamper").onclick = () => tamper().catch(e => log("error: " + e.message));
+  $("replay").onclick = () => replay().catch(e => log("error: " + e.message));
+  refreshTunnel().catch(e => { log("waiting: " + e.message); setDot("down"); });
+}
+main();

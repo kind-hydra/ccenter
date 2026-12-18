@@ -1,24 +1,27 @@
-import nacl from "tweetnacl";
-import util from "tweetnacl-util";
+import sodium from "libsodium-wrappers";
 import { LAPTOP_PUB_B64 } from "./pinned.mjs";
-const { decodeBase64, encodeBase64, decodeUTF8, encodeUTF8 } = util;
-const PUB = decodeBase64(LAPTOP_PUB_B64);
+const B64 = () => sodium.base64_variants.ORIGINAL;
+let PUB;
 
+export async function init() {
+  await sodium.ready;
+  PUB = sodium.from_base64(LAPTOP_PUB_B64, B64());
+}
 export function newSession() {
-  const eph = nacl.box.keyPair();
-  return { publicKey: eph.publicKey, shared: nacl.box.before(PUB, eph.secretKey) };
+  const kp = sodium.crypto_box_keypair();
+  return { publicKey: kp.publicKey, shared: sodium.crypto_box_beforenm(PUB, kp.privateKey) };
 }
 export function seal(sess, payload) {
-  const nonce = nacl.randomBytes(nacl.box.nonceLength);
-  const rid = encodeBase64(nonce);
-  const plain = decodeUTF8(JSON.stringify({ ...payload, ts: Date.now(), rid }));
-  const ct = nacl.box.after(plain, nonce, sess.shared);
-  return { e: encodeBase64(sess.publicKey), n: rid, c: encodeBase64(ct) };
+  const nonce = sodium.randombytes_buf(sodium.crypto_box_NONCEBYTES);
+  const rid = sodium.to_base64(nonce, B64());
+  const plain = sodium.from_string(JSON.stringify({ ...payload, ts: Date.now(), rid }));
+  const ct = sodium.crypto_secretbox_easy(plain, nonce, sess.shared);
+  return { e: sodium.to_base64(sess.publicKey, B64()), n: rid, c: sodium.to_base64(ct, B64()) };
 }
 export function open(sess, wire, expectRid) {
-  const plain = nacl.box.open.after(decodeBase64(wire.c), decodeBase64(wire.n), sess.shared);
-  if (!plain) throw new Error("forged/corrupted");
-  const msg = JSON.parse(encodeUTF8(plain));
+  const plain = sodium.crypto_secretbox_open_easy(
+    sodium.from_base64(wire.c, B64()), sodium.from_base64(wire.n, B64()), sess.shared);
+  const msg = JSON.parse(sodium.to_string(plain));
   if (msg.rid !== expectRid) throw new Error("replayed/spliced");
   return msg;
 }
