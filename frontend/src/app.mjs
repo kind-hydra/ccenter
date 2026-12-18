@@ -1,11 +1,11 @@
 import { init, newSession, seal, open, certInfo } from "./secure.mjs";
+import { LAPTOP_PUB_B64 } from "./pinned.mjs";
 import { RAW_URL } from "./config.mjs";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const setError = on => document.body.classList.toggle("err", on);
 let sess, tunnel = "";
 
-/* ---- parallax: mouse + touch ---- */
 const bg = document.querySelector(".bg");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let pr = 0;
@@ -13,7 +13,6 @@ const queue = (x, y) => { if (pr || reduce) return; pr = requestAnimationFrame((
 addEventListener("mousemove", e => queue((e.clientX / innerWidth - .5) * 2, (e.clientY / innerHeight - .5) * 2), { passive: true });
 addEventListener("touchmove", e => { const t = e.touches[0]; if (t) queue((t.clientX / innerWidth - .5) * 2, (t.clientY / innerHeight - .5) * 2); }, { passive: true });
 
-/* ---- fluid box resize ---- */
 const wrap = document.querySelector(".wrap");
 const sizeWrap = () => { const a = document.querySelector(".view.active"); if (a) wrap.style.height = a.offsetHeight + "px"; };
 new ResizeObserver(sizeWrap).observe($("loader"));
@@ -21,7 +20,6 @@ new ResizeObserver(sizeWrap).observe($("app"));
 addEventListener("resize", sizeWrap, { passive: true });
 sizeWrap();
 
-/* ---- progress + smooth countdown ---- */
 let cur = 0, target = 0, raf = 0;
 function tick() {
   cur += (target - cur) * .14;
@@ -34,32 +32,24 @@ const stage = (t, d) => { $("stage-title").textContent = t; $("stage-detail").te
 const log = s => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
 async function countdown(ms, prefix) {
   const title = $("stage-title").textContent, end = performance.now() + ms;
-  await new Promise(res => { const f = () => { const left = Math.max(0, end - performance.now()); stage(title, `${prefix} ${(left / 1000).toFixed(3)}s`); left <= 0 ? res() : requestAnimationFrame(f); }; f(); });
+  await new Promise(res => { const f = () => { const left = Math.max(0, end - performance.now()); stage(title, `${prefix} ${(left / 1000).toFixed(1)}s`); left <= 0 ? res() : requestAnimationFrame(f); }; f(); });
 }
 async function retry(fn, what) {
   let n = 0;
   for (;;) {
     try { const r = await fn(); setError(false); return r; }
-    catch (e) {
-      n++; setError(true); log(`${what}: ${e.message}`);
-      const delay = Math.min(1000 * 2 ** (n - 1), 30000);
-      await countdown(delay, `${what}: ${e.message} · retry ${n} in`);
-    }
+    catch (e) { n++; setError(true); log(`${what}: ${e.message}`); const delay = Math.min(1000 * 2 ** (n - 1), 30000); await countdown(delay, `${what}: ${e.message} · retry ${n} in`); }
   }
 }
 
-/* ---- true DoH DNS: CF → Google, TTL-aware, 15s default, logged failures bump % ---- */
 const DNS_DEFAULT = 15000;
-let dns = { host: "", ip: "", expires: 0 };
+let dns = { host: "", ip: "", expires: 0 }, dohBlocked = false;
 const pick = j => { const a = (j.Answer || []).find(x => x.type === 1); return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null; };
 async function doh(host) {
-  try {
-    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: "application/dns-json" } });
-    if (r.ok) return pick(await r.json());
-  } catch (_) {}
-  const r2 = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`);
-  if (!r2.ok) throw new Error("DoH unreachable");
-  return pick(await r2.json());
+  if (dohBlocked) throw new Error("DoH blocked on this network");
+  try { const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: "application/dns-json" } }); if (r.ok) return pick(await r.json()); } catch (_) {}
+  try { const r2 = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`); if (r2.ok) return pick(await r2.json()); } catch (_) {}
+  dohBlocked = true; throw new Error("DoH unreachable");
 }
 async function dnsReady(host) {
   stage("Connecting to tunnel", "Resolving DNS (DoH)");
@@ -69,19 +59,17 @@ async function dnsReady(host) {
     let res = null, err = null;
     try { res = await doh(host); } catch (e) { err = e; }
     if (res) { dns = { host, ip: res.ip, expires: Date.now() + res.ttl }; setError(false); return; }
-    n++;
-    progress(Math.min(45 + n * 4, 70));                 // failures advance the bar
+    n++; progress(Math.min(45 + n * 4, 70));
     log(`dns: attempt ${n} failed (${err ? "resolvers unreachable" : "NXDOMAIN"})`);
     setError(true);
-    if (err) return;                                     // blocked → proceed to real test
+    if (err) return;
     await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");
   }
 }
 async function refreshDns() {
   const host = tunnel.replace("https://", "");
   if (dns.host === host && dns.expires > Date.now()) return;
-  try { const r = await doh(host); if (r) dns = { host, ip: r.ip, expires: Date.now() + r.ttl }; }
-  catch (_) { log("dns: refresh failed (resolvers unreachable)"); }
+  try { const r = await doh(host); if (r) dns = { host, ip: r.ip, expires: Date.now() + r.ttl }; } catch (_) {}
 }
 
 async function discover() {
@@ -98,6 +86,16 @@ async function discover() {
   }, "jsDelivr");
   progress(45);
 }
+async function keyCheck() {
+  stage("Connecting to tunnel", "Fetching server key");
+  const offered = await retry(async () => {
+    const r = await fetch(tunnel + "/pubkey");
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return (await r.json()).pub;
+  }, "pubkey");
+  if (offered !== LAPTOP_PUB_B64) throw new Error("server key ≠ pinned key (possible MITM)");
+  return offered;
+}
 async function trust() {
   const { pub, fp } = certInfo();
   if (localStorage.getItem("ccenter.pin") === fp) return;
@@ -107,7 +105,7 @@ async function trust() {
 }
 async function verify() {
   stage("Connecting to tunnel", "Verifying connection");
-  progress(75);
+  progress(80);
   await retry(async () => {
     const wire = seal(sess, { path: "/echo", i: 0, pad: "x" });
     const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(wire) });
@@ -171,8 +169,9 @@ async function boot() {
   try {
     await init(); sess = newSession();
     await discover();
-    await trust();
     await dnsReady(tunnel.replace("https://", ""));
+    await keyCheck();
+    await trust();
     await verify();
     await sleep(400);
     $("tunnel").textContent = tunnel.replace("https://", "");
