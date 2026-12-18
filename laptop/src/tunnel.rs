@@ -43,6 +43,11 @@ impl Github {
         if let Some(sha) = cur.and_then(|c| c["sha"].as_str().map(String::from)) { body["sha"] = json!(sha); }
         self.req("PUT", "/contents/tunnel.txt", Some(body))?;
         std::fs::write("tunnel.txt", format!("{url}\n")).ok();
+        let purge = format!("https://purge.jsdelivr.net/gh/{}/{}@state/tunnel.txt", self.owner, self.repo);
+        match ureq::get(&purge).call() {
+            Ok(_) => log::log("github", "purged jsDelivr"),
+            Err(e) => log::log("github", &format!("purge failed (non-fatal): {e}")),
+        }
         log::log("github", &format!("published {url}"));
         Ok(())
     }

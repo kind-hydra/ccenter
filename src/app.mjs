@@ -9,12 +9,9 @@ const log = (s) => { $("log").textContent += s + "\n"; $("log").scrollTop = 1e9;
 let lastRefresh = 0;
 async function refreshTunnel(throttle) {
   const now = Date.now();
-  if (throttle && now - lastRefresh < 15000) return;
+  if (throttle && now - lastRefresh < 5000) return;
   lastRefresh = now;
-  const r = await fetch(RAW_URL + "&v=" + now, {
-    cache: "no-store",
-    headers: { "Accept": "application/vnd.github.raw+json" }
-  });
+  const r = await fetch(RAW_URL, { cache: "no-store" });
   if (!r.ok) throw new Error("tunnel file not published yet (HTTP " + r.status + ")");
   tunnel = (await r.text()).trim();
   $("tunnel").textContent = tunnel;
@@ -25,15 +22,12 @@ async function rpc(payload) {
   const wire = seal(eph, payload);
   const t0 = performance.now();
   const res = await fetch(tunnel + "/rpc", {
-    method: "POST",
-    headers: { "Content-Type": "text/plain" },
-    body: JSON.stringify(wire)
+    method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(wire)
   });
   if (!res.ok) throw new Error("HTTP " + res.status);
   const msg = open(eph, await res.json(), wire.n);
   return { ms: performance.now() - t0, msg: msg, wire: wire };
 }
-
 function pct(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]; }
 
 async function run() {
@@ -78,7 +72,6 @@ async function tamper() {
     body: JSON.stringify({ e: wire.e, n: wire.n, c: bad }) });
   log(res.status === 400 ? "tamper test: forgery REJECTED (400) ✓" : "tamper test: UNEXPECTED " + res.status);
 }
-
 async function replay() {
   await refreshTunnel();
   const wire = seal(eph, { path: "/echo", i: -2, pad: "x" });
@@ -88,7 +81,6 @@ async function replay() {
   log(a.ok && b.status === 400 ? "replay test: first OK, replay REJECTED (400) ✓"
                                  : "replay test: UNEXPECTED " + a.status + "/" + b.status);
 }
-
 $("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; });
 $("tamper").onclick = () => tamper().catch(e => log("error: " + e.message));
 $("replay").onclick = () => replay().catch(e => log("error: " + e.message));

@@ -2357,7 +2357,7 @@
   var OWNER = "kind-hydra";
   var REPO = "ccenter";
   var SITE_ORIGIN = "https://" + OWNER + ".github.io";
-  var RAW_URL = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/contents/tunnel.txt?ref=state";
+  var RAW_URL = "https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@state/tunnel.txt";
 
   // src/app.mjs
   var eph = newSession();
@@ -2370,12 +2370,9 @@
   var lastRefresh = 0;
   async function refreshTunnel(throttle) {
     const now = Date.now();
-    if (throttle && now - lastRefresh < 15e3) return;
+    if (throttle && now - lastRefresh < 5e3) return;
     lastRefresh = now;
-    const r = await fetch(RAW_URL + "&v=" + now, {
-      cache: "no-store",
-      headers: { "Accept": "application/vnd.github.raw+json" }
-    });
+    const r = await fetch(RAW_URL, { cache: "no-store" });
     if (!r.ok) throw new Error("tunnel file not published yet (HTTP " + r.status + ")");
     tunnel = (await r.text()).trim();
     $("tunnel").textContent = tunnel;
