@@ -36,10 +36,16 @@ async function retry(fn, what) {
       n++;
       const delay = Math.min(1000 * 2 ** (n - 1), 30000);
       const title = $("stage-title").textContent;
-      for (let s = Math.round(delay / 1000); s > 0; s--) {
-        stage(title, `${what}: ${e.message} · retry ${n} in ${s}s`);
-        await sleep(1000);
-      }
+      const prefix = `${what}: ${e.message} · retry ${n} in `;
+      const end = performance.now() + delay;
+      await new Promise(res => {
+        const frame = () => {
+          const left = Math.max(0, end - performance.now());
+          stage(title, prefix + (left / 1000).toFixed(3) + "s");
+          if (left <= 0) res(); else requestAnimationFrame(frame);
+        };
+        frame();
+      });
     }
   }
 }
