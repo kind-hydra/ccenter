@@ -65,3 +65,7 @@ button:disabled{opacity:.5;cursor:default}
 #log{background:var(--tint);border:1px solid var(--line);border-radius:var(--rad);padding:var(--sp2);font-size:.72rem;color:var(--muted);height:140px;overflow:auto;white-space:pre-wrap;margin:0}
 @media(max-width:560px){.metrics{grid-template-columns:repeat(3,1fr)}body{padding:var(--sp3)}}
 @media (prefers-reduced-motion: reduce){.geo{animation:none;transition:none;translate:none}.spinner{animation:none}.wrap,.view{transition:none}}
+.bg{transition:filter .6s ease}
+.wrap{transition:height .45s var(--ease),filter .6s ease}
+body.err .bg,body.err .wrap{filter:grayscale(1)}
+@media (prefers-reduced-motion: reduce){.bg,.wrap{transition:none}}

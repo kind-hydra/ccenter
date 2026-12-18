@@ -2,9 +2,10 @@ import { init, newSession, seal, open, certInfo } from "./secure.mjs";
 import { RAW_URL } from "./config.mjs";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+const setError = on => document.body.classList.toggle("err", on);
 let sess, tunnel = "";
 
-/* ---- parallax: mouse + touch (no deprecated orientation sensor) ---- */
+/* ---- parallax: mouse + touch ---- */
 const bg = document.querySelector(".bg");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let pr = 0;
@@ -30,6 +31,7 @@ function tick() {
 }
 const progress = t => { target = t; if (!raf) raf = requestAnimationFrame(tick); };
 const stage = (t, d) => { $("stage-title").textContent = t; $("stage-detail").textContent = d; };
+const log = s => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
 async function countdown(ms, prefix) {
   const title = $("stage-title").textContent, end = performance.now() + ms;
   await new Promise(res => { const f = () => { const left = Math.max(0, end - performance.now()); stage(title, `${prefix} ${(left / 1000).toFixed(3)}s`); left <= 0 ? res() : requestAnimationFrame(f); }; f(); });
@@ -37,12 +39,16 @@ async function countdown(ms, prefix) {
 async function retry(fn, what) {
   let n = 0;
   for (;;) {
-    try { return await fn(); }
-    catch (e) { n++; const delay = Math.min(1000 * 2 ** (n - 1), 30000); await countdown(delay, `${what}: ${e.message} · retry ${n} in`); }
+    try { const r = await fn(); setError(false); return r; }
+    catch (e) {
+      n++; setError(true); log(`${what}: ${e.message}`);
+      const delay = Math.min(1000 * 2 ** (n - 1), 30000);
+      await countdown(delay, `${what}: ${e.message} · retry ${n} in`);
+    }
   }
 }
 
-/* ---- true DoH DNS: Cloudflare → Google fallback; TTL-aware; 15s default ---- */
+/* ---- true DoH DNS: CF → Google, TTL-aware, 15s default, logged failures bump % ---- */
 const DNS_DEFAULT = 15000;
 let dns = { host: "", ip: "", expires: 0 };
 const pick = j => { const a = (j.Answer || []).find(x => x.type === 1); return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null; };
@@ -57,19 +63,25 @@ async function doh(host) {
 }
 async function dnsReady(host) {
   stage("Connecting to tunnel", "Resolving DNS (DoH)");
+  let n = 0;
   for (;;) {
-    if (dns.host === host && dns.expires > Date.now()) return;
-    let res;
-    try { res = await doh(host); }
-    catch (_) { return; }                       // resolvers blocked → can't check, proceed to real test
-    if (res) { dns = { host, ip: res.ip, expires: Date.now() + res.ttl }; return; }
-    await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");  // explicit NXDOMAIN → wait
+    if (dns.host === host && dns.expires > Date.now()) { setError(false); return; }
+    let res = null, err = null;
+    try { res = await doh(host); } catch (e) { err = e; }
+    if (res) { dns = { host, ip: res.ip, expires: Date.now() + res.ttl }; setError(false); return; }
+    n++;
+    progress(Math.min(45 + n * 4, 70));                 // failures advance the bar
+    log(`dns: attempt ${n} failed (${err ? "resolvers unreachable" : "NXDOMAIN"})`);
+    setError(true);
+    if (err) return;                                     // blocked → proceed to real test
+    await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");
   }
 }
 async function refreshDns() {
   const host = tunnel.replace("https://", "");
   if (dns.host === host && dns.expires > Date.now()) return;
-  try { const r = await doh(host); if (r) dns = { host, ip: r.ip, expires: Date.now() + r.ttl }; } catch (_) {}
+  try { const r = await doh(host); if (r) dns = { host, ip: r.ip, expires: Date.now() + r.ttl }; }
+  catch (_) { log("dns: refresh failed (resolvers unreachable)"); }
 }
 
 async function discover() {
@@ -105,7 +117,6 @@ async function verify() {
   progress(100);
 }
 
-const log = s => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
 const pctile = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0;
 async function rpc(payload) {
   const wire = seal(sess, payload);
@@ -127,7 +138,7 @@ async function run() {
         const r = await rpc({ path: "/echo", i, pad: "x".repeat(size) });
         if (r.msg.data.i !== i) throw new Error("echo mismatch");
         lat.push(r.ms); ok++;
-      } catch (e) { fail++; log("fail: " + e.message); $("dot").className = "dot down"; }
+      } catch (e) { fail++; setError(true); log("fail: " + e.message); $("dot").className = "dot down"; }
       $("ok").textContent = ok; $("fail").textContent = fail;
     }
   }
@@ -139,6 +150,7 @@ async function run() {
   $("p95").textContent = pctile(lat, .95).toFixed(1);
   $("max").textContent = (lat[lat.length - 1] || 0).toFixed(1);
   $("dot").className = fail ? "dot down" : "dot up";
+  setError(fail > 0);
   log(`done: ${ok} ok / ${fail} fail in ${secs.toFixed(2)}s`);
   $("start").disabled = false;
 }
@@ -168,9 +180,9 @@ async function boot() {
     $("loader").classList.remove("active");
     $("app").classList.add("active");
     sizeWrap();
-    $("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; });
+    $("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; setError(true); });
     $("tamper").onclick = () => tamper().catch(e => log("error: " + e.message));
     $("replay").onclick = () => replay().catch(e => log("error: " + e.message));
-  } catch (e) { stage("Failed", e.message); $("stage-detail").classList.add("err"); }
+  } catch (e) { stage("Failed", e.message); $("stage-detail").classList.add("err"); setError(true); }
 }
 boot();
