@@ -1,34 +1,31 @@
 import { newSession, seal, open } from "./secure.mjs";
 import { RAW_URL } from "./config.mjs";
 
-const eph = newSession();
+const sess = newSession();
 let tunnel = "";
 const $ = (id) => document.getElementById(id);
-const log = (s) => { $("log").textContent += s + "\n"; $("log").scrollTop = 1e9; };
+const log = (s) => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
+const setDot = (s) => { $("dot").className = "dot " + s; };
 
 let lastRefresh = 0;
 async function refreshTunnel(throttle) {
   const now = Date.now();
   if (throttle && now - lastRefresh < 5000) return;
   lastRefresh = now;
-  const r = await fetch(RAW_URL + "?v=" + Date.now());
-  if (!r.ok) throw new Error("tunnel file not published yet (HTTP " + r.status + ")");
+  const r = await fetch(RAW_URL + "?v=" + now);
+  if (!r.ok) throw new Error("discovery HTTP " + r.status);
   tunnel = (await r.text()).trim();
-  $("tunnel").textContent = tunnel;
-  log("tunnel: " + tunnel);
+  $("tunnel").textContent = tunnel.replace("https://", "");
+  setDot("up");
 }
-
 async function rpc(payload) {
-  const wire = seal(eph, payload);
+  const wire = seal(sess, payload);
   const t0 = performance.now();
-  const res = await fetch(tunnel + "/rpc", {
-    method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(wire)
-  });
+  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(wire) });
   if (!res.ok) throw new Error("HTTP " + res.status);
-  const msg = open(eph, await res.json(), wire.n);
-  return { ms: performance.now() - t0, msg: msg, wire: wire };
+  return { ms: performance.now() - t0, msg: open(sess, await res.json(), wire.n) };
 }
-function pct(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]; }
+const pct = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0;
 
 async function run() {
   const N = +$("n").value, C = +$("c").value, size = +$("size").value;
@@ -38,50 +35,45 @@ async function run() {
   const t0 = performance.now();
   async function worker() {
     for (;;) {
-      const i = next++;
-      if (i >= N) return;
+      const i = next++; if (i >= N) return;
       try {
-        const r = await rpc({ path: "/echo", i: i, pad: "x".repeat(size) });
-        if (r.msg.data.i !== i) throw new Error("wrong echo index");
+        const r = await rpc({ path: "/echo", i, pad: "x".repeat(size) });
+        if (r.msg.data.i !== i) throw new Error("echo mismatch");
         lat.push(r.ms); ok++;
       } catch (e) {
-        fail++; log("req fail: " + e.message);
+        fail++; log("fail: " + e.message); setDot("down");
         if (/fetch|network|HTTP 5/i.test(e.message)) { try { await refreshTunnel(true); } catch (_) {} }
       }
-      $("stats").textContent = "progress " + (ok + fail) + "/" + N;
+      $("ok").textContent = ok; $("fail").textContent = fail;
     }
   }
   await Promise.all(Array.from({ length: C }, worker));
   const secs = (performance.now() - t0) / 1000;
   lat.sort((a, b) => a - b);
-  $("stats").textContent =
-    "ok " + ok + "  fail " + fail + "  time " + secs.toFixed(2) + "s  rps " + (ok / secs).toFixed(1) +
-    "\nlatency ms  min " + (lat[0] || 0).toFixed(1) +
-    "  p50 " + (pct(lat, .5) || 0).toFixed(1) +
-    "  p95 " + (pct(lat, .95) || 0).toFixed(1) +
-    "  max " + (lat[lat.length - 1] || 0).toFixed(1);
-  log("done: " + ok + " ok / " + fail + " fail");
+  $("rps").textContent = (ok / secs).toFixed(1);
+  $("p50").textContent = pct(lat, .5).toFixed(1);
+  $("p95").textContent = pct(lat, .95).toFixed(1);
+  $("max").textContent = (lat[lat.length - 1] || 0).toFixed(1);
+  setDot(fail ? "down" : "up");
+  log("done: " + ok + " ok / " + fail + " fail in " + secs.toFixed(2) + "s");
   $("start").disabled = false;
 }
-
 async function tamper() {
   await refreshTunnel();
-  const wire = seal(eph, { path: "/echo", i: -1, pad: "x" });
+  const wire = seal(sess, { path: "/echo", i: -1, pad: "x" });
   const bad = wire.c.slice(0, -2) + (wire.c.slice(-2, -1) === "A" ? "B" : "A") + wire.c.slice(-1);
-  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" },
-    body: JSON.stringify({ e: wire.e, n: wire.n, c: bad }) });
-  log(res.status === 400 ? "tamper test: forgery REJECTED (400) ✓" : "tamper test: UNEXPECTED " + res.status);
+  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ e: wire.e, n: wire.n, c: bad }) });
+  $("secresult").textContent = res.status === 400 ? "tamper: rejected ✓" : "tamper: UNEXPECTED " + res.status;
 }
 async function replay() {
   await refreshTunnel();
-  const wire = seal(eph, { path: "/echo", i: -2, pad: "x" });
+  const wire = seal(sess, { path: "/echo", i: -2, pad: "x" });
   const body = JSON.stringify(wire);
-  const a = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: body });
-  const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: body });
-  log(a.ok && b.status === 400 ? "replay test: first OK, replay REJECTED (400) ✓"
-                                 : "replay test: UNEXPECTED " + a.status + "/" + b.status);
+  const a = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+  const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+  $("secresult").textContent = a.ok && b.status === 400 ? "replay: rejected ✓" : "replay: UNEXPECTED " + a.status + "/" + b.status;
 }
-$("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; });
+$("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; setDot("down"); });
 $("tamper").onclick = () => tamper().catch(e => log("error: " + e.message));
 $("replay").onclick = () => replay().catch(e => log("error: " + e.message));
-refreshTunnel().catch(e => log("waiting for tunnel: " + e.message));
+refreshTunnel().catch(e => { log("waiting: " + e.message); setDot("down"); });

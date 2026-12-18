@@ -2337,19 +2337,22 @@
   // src/secure.mjs
   var { decodeBase64, encodeBase64, decodeUTF8, encodeUTF8 } = import_tweetnacl_util.default;
   var PUB = decodeBase64(LAPTOP_PUB_B64);
-  var newSession = () => import_tweetnacl.default.box.keyPair();
-  function seal(eph2, payload) {
+  function newSession() {
+    const eph = import_tweetnacl.default.box.keyPair();
+    return { publicKey: eph.publicKey, shared: import_tweetnacl.default.box.before(PUB, eph.secretKey) };
+  }
+  function seal(sess2, payload) {
     const nonce = import_tweetnacl.default.randomBytes(import_tweetnacl.default.box.nonceLength);
     const rid = encodeBase64(nonce);
-    const plain = decodeUTF8(JSON.stringify(Object.assign({}, payload, { ts: Date.now(), rid })));
-    const ct = import_tweetnacl.default.box(plain, nonce, PUB, eph2.secretKey);
-    return { e: encodeBase64(eph2.publicKey), n: rid, c: encodeBase64(ct) };
+    const plain = decodeUTF8(JSON.stringify({ ...payload, ts: Date.now(), rid }));
+    const ct = import_tweetnacl.default.box.after(plain, nonce, sess2.shared);
+    return { e: encodeBase64(sess2.publicKey), n: rid, c: encodeBase64(ct) };
   }
-  function open(eph2, wire, expectRid) {
-    const plain = import_tweetnacl.default.box.open(decodeBase64(wire.c), decodeBase64(wire.n), PUB, eph2.secretKey);
-    if (!plain) throw new Error("forged or corrupted ciphertext");
+  function open(sess2, wire, expectRid) {
+    const plain = import_tweetnacl.default.box.open.after(decodeBase64(wire.c), decodeBase64(wire.n), sess2.shared);
+    if (!plain) throw new Error("forged/corrupted");
     const msg = JSON.parse(encodeUTF8(plain));
-    if (msg.rid !== expectRid) throw new Error("replayed/spliced response");
+    if (msg.rid !== expectRid) throw new Error("replayed/spliced");
     return msg;
   }
 
@@ -2360,39 +2363,36 @@
   var RAW_URL = "https://cdn.jsdelivr.net/gh/" + OWNER + "/" + REPO + "@state/tunnel.txt";
 
   // src/app.mjs
-  var eph = newSession();
+  var sess = newSession();
   var tunnel = "";
   var $ = (id) => document.getElementById(id);
   var log = (s) => {
-    $("log").textContent += s + "\n";
-    $("log").scrollTop = 1e9;
+    const el = $("log");
+    el.textContent += s + "\n";
+    el.scrollTop = el.scrollHeight;
+  };
+  var setDot = (s) => {
+    $("dot").className = "dot " + s;
   };
   var lastRefresh = 0;
   async function refreshTunnel(throttle) {
     const now = Date.now();
     if (throttle && now - lastRefresh < 5e3) return;
     lastRefresh = now;
-    const r = await fetch(RAW_URL + "?v=" + Date.now());
-    if (!r.ok) throw new Error("tunnel file not published yet (HTTP " + r.status + ")");
+    const r = await fetch(RAW_URL + "?v=" + now);
+    if (!r.ok) throw new Error("discovery HTTP " + r.status);
     tunnel = (await r.text()).trim();
-    $("tunnel").textContent = tunnel;
-    log("tunnel: " + tunnel);
+    $("tunnel").textContent = tunnel.replace("https://", "");
+    setDot("up");
   }
   async function rpc(payload) {
-    const wire = seal(eph, payload);
+    const wire = seal(sess, payload);
     const t0 = performance.now();
-    const res = await fetch(tunnel + "/rpc", {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: JSON.stringify(wire)
-    });
+    const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(wire) });
     if (!res.ok) throw new Error("HTTP " + res.status);
-    const msg = open(eph, await res.json(), wire.n);
-    return { ms: performance.now() - t0, msg, wire };
+    return { ms: performance.now() - t0, msg: open(sess, await res.json(), wire.n) };
   }
-  function pct(sorted, p) {
-    return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
-  }
+  var pct = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0;
   async function run() {
     const N = +$("n").value, C = +$("c").value, size = +$("size").value;
     $("start").disabled = true;
@@ -2406,12 +2406,13 @@
         if (i >= N) return;
         try {
           const r = await rpc({ path: "/echo", i, pad: "x".repeat(size) });
-          if (r.msg.data.i !== i) throw new Error("wrong echo index");
+          if (r.msg.data.i !== i) throw new Error("echo mismatch");
           lat.push(r.ms);
           ok++;
         } catch (e) {
           fail++;
-          log("req fail: " + e.message);
+          log("fail: " + e.message);
+          setDot("down");
           if (/fetch|network|HTTP 5/i.test(e.message)) {
             try {
               await refreshTunnel(true);
@@ -2419,40 +2420,45 @@
             }
           }
         }
-        $("stats").textContent = "progress " + (ok + fail) + "/" + N;
+        $("ok").textContent = ok;
+        $("fail").textContent = fail;
       }
     }
     await Promise.all(Array.from({ length: C }, worker));
     const secs = (performance.now() - t0) / 1e3;
     lat.sort((a, b) => a - b);
-    $("stats").textContent = "ok " + ok + "  fail " + fail + "  time " + secs.toFixed(2) + "s  rps " + (ok / secs).toFixed(1) + "\nlatency ms  min " + (lat[0] || 0).toFixed(1) + "  p50 " + (pct(lat, 0.5) || 0).toFixed(1) + "  p95 " + (pct(lat, 0.95) || 0).toFixed(1) + "  max " + (lat[lat.length - 1] || 0).toFixed(1);
-    log("done: " + ok + " ok / " + fail + " fail");
+    $("rps").textContent = (ok / secs).toFixed(1);
+    $("p50").textContent = pct(lat, 0.5).toFixed(1);
+    $("p95").textContent = pct(lat, 0.95).toFixed(1);
+    $("max").textContent = (lat[lat.length - 1] || 0).toFixed(1);
+    setDot(fail ? "down" : "up");
+    log("done: " + ok + " ok / " + fail + " fail in " + secs.toFixed(2) + "s");
     $("start").disabled = false;
   }
   async function tamper() {
     await refreshTunnel();
-    const wire = seal(eph, { path: "/echo", i: -1, pad: "x" });
+    const wire = seal(sess, { path: "/echo", i: -1, pad: "x" });
     const bad = wire.c.slice(0, -2) + (wire.c.slice(-2, -1) === "A" ? "B" : "A") + wire.c.slice(-1);
-    const res = await fetch(tunnel + "/rpc", {
-      method: "POST",
-      headers: { "Content-Type": "text/plain" },
-      body: JSON.stringify({ e: wire.e, n: wire.n, c: bad })
-    });
-    log(res.status === 400 ? "tamper test: forgery REJECTED (400) \u2713" : "tamper test: UNEXPECTED " + res.status);
+    const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ e: wire.e, n: wire.n, c: bad }) });
+    $("secresult").textContent = res.status === 400 ? "tamper: rejected \u2713" : "tamper: UNEXPECTED " + res.status;
   }
   async function replay() {
     await refreshTunnel();
-    const wire = seal(eph, { path: "/echo", i: -2, pad: "x" });
+    const wire = seal(sess, { path: "/echo", i: -2, pad: "x" });
     const body = JSON.stringify(wire);
     const a = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
     const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
-    log(a.ok && b.status === 400 ? "replay test: first OK, replay REJECTED (400) \u2713" : "replay test: UNEXPECTED " + a.status + "/" + b.status);
+    $("secresult").textContent = a.ok && b.status === 400 ? "replay: rejected \u2713" : "replay: UNEXPECTED " + a.status + "/" + b.status;
   }
   $("start").onclick = () => run().catch((e) => {
     log("error: " + e.message);
     $("start").disabled = false;
+    setDot("down");
   });
   $("tamper").onclick = () => tamper().catch((e) => log("error: " + e.message));
   $("replay").onclick = () => replay().catch((e) => log("error: " + e.message));
-  refreshTunnel().catch((e) => log("waiting for tunnel: " + e.message));
+  refreshTunnel().catch((e) => {
+    log("waiting: " + e.message);
+    setDot("down");
+  });
 })();

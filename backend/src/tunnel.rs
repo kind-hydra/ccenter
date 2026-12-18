@@ -72,7 +72,7 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
         while !shutdown.load(SeqCst) {
             let mut child = match Command::new("cloudflared")
                 .args(["tunnel", "--url", &format!("http://127.0.0.1:{port}"),
-                       "--no-autoupdate", "--edge-ip-version", "4"])
+                       "--no-autoupdate", "--edge-ip-version", "4", "--ha-connections", "1", "--protocol", "auto"])
                 .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
             { Ok(c) => c, Err(e) => { log::log("tunnel", &format!("spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } };
             let out = child.stdout.take().unwrap();
