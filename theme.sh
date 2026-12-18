@@ -2,77 +2,73 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# CSP: allow Cloudflare DoH
-sed -i 's#connect-src '\''self'\'' https://cdn.jsdelivr.net https://\*.trycloudflare.com;#connect-src '\''self'\'' https://cdn.jsdelivr.net https://cloudflare-dns.com https://*.trycloudflare.com;#' frontend/static/index.html
-
-cat > frontend/static/style.css <<'EOF'
-:root{
-  --page:#000;--win:#f5f4f2;--fg:#0c0c0c;--muted:#5c5c5c;--line:#e4e3e0;--tint:#edece9;--border:#d9d8d4;
-  --accent:#2563eb;--ok:#1f8f43;--bad:#cf3f4a;--btn-fg:#fff;
-  --sp1:.5rem;--sp2:.75rem;--sp3:1rem;--sp4:1.5rem;--rad:10px;--rad-lg:20px;--geo:2.5px;--ease:cubic-bezier(.2,.8,.2,1)
-}
-@media (prefers-color-scheme: light){:root{--page:#fff;--win:#101013;--fg:#f4f4f5;--muted:#a2a2a8;--line:#26262b;--tint:#1a1a1f;--border:#2c2c33;--accent:#89b4fa;--ok:#7fd962;--bad:#f26d78;--btn-fg:#000}}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;background:var(--page);color:var(--fg);font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;display:grid;place-items:center;padding:var(--sp4)}
-.bg{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
-.geo{position:absolute;will-change:transform,opacity;translate:calc(var(--mx,0)*var(--d)*1px) calc(var(--my,0)*var(--d)*1px);transition:translate .35s var(--ease);animation:drift var(--dur,16s) ease-in-out infinite alternate,flicker var(--fl,7s) ease-in-out infinite}
-@keyframes drift{from{transform:translate(0,0) rotate(0deg)}to{transform:translate(20px,-24px) rotate(12deg)}}
-@keyframes flicker{0%,100%{opacity:var(--o)}42%{opacity:calc(var(--o)*.5)}68%{opacity:calc(var(--o)*.85)}}
-.ring{border-radius:50%;border:var(--geo) solid var(--accent)}
-.r1{width:460px;height:460px;top:-140px;left:-120px;--o:.34;--d:26;--dur:18s;--fl:6s}
-.r2{width:340px;height:340px;bottom:-110px;right:-90px;--o:.36;--d:-34;--dur:22s;--fl:8s;border-color:var(--muted)}
-.r3{width:190px;height:190px;top:40%;right:9%;--o:.3;--d:18;--dur:14s;--fl:5s}
-.r4{width:280px;height:280px;top:54%;left:-70px;--o:.26;--d:-16;--dur:24s;--fl:7.5s;border-color:var(--muted)}
-.line{height:var(--geo);background:var(--accent)}
-.l1{width:260px;top:20%;left:7%;--o:.34;--d:-22;--dur:20s;--fl:7s}
-.l2{width:180px;bottom:16%;left:28%;--o:.32;--d:30;--dur:16s;--fl:9s;background:var(--muted)}
-.l3{width:130px;top:72%;right:13%;--o:.34;--d:24;--dur:17s;--fl:6.5s}
-.pt{width:8px;height:8px;border-radius:50%;background:var(--accent)}
-.d1{top:28%;left:45%;--o:.55;--d:40;--dur:12s;--fl:4s}
-.d2{top:62%;right:22%;--o:.5;--d:-28;--dur:19s;--fl:6s;background:var(--muted)}
-.d3{top:12%;right:33%;--o:.55;--d:22;--dur:15s;--fl:5s}
-.d4{top:47%;left:16%;--o:.55;--d:-36;--dur:13s;--fl:4.5s}
-.d5{top:82%;left:54%;--o:.5;--d:30;--dur:21s;--fl:5.5s;background:var(--muted)}
-.wrap{position:relative;z-index:1;width:100%;max-width:520px;transition:height .45s var(--ease)}
-.view{position:absolute;left:0;right:0;top:0;opacity:0;pointer-events:none;transition:opacity .45s var(--ease)}
-.view.active{opacity:1;pointer-events:auto}
-.card,#app{background:var(--win);border:1px solid var(--border);border-radius:var(--rad-lg);box-shadow:0 8px 32px rgba(0,0,0,.22)}
-.card{padding:var(--sp4);display:flex;flex-direction:column;align-items:center;gap:var(--sp1);text-align:center}
-.spinner{width:26px;height:26px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:spin .8s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-h2{font-size:.95rem;font-weight:600;margin:0}
-.detail{color:var(--muted);font-size:.9rem;font-weight:500;margin:0;min-height:1.25em;max-width:400px;word-break:break-word;font-variant-numeric:tabular-nums}
-.detail.err{color:var(--bad)}
-.progress{width:100%;max-width:260px;height:4px;background:var(--line);border-radius:3px;overflow:hidden}
-#bar{height:100%;width:0;background:var(--accent);transition:width .2s var(--ease)}
-.pct{color:var(--muted);font-size:.78rem;font-weight:500;font-variant-numeric:tabular-nums}
-.q{margin:var(--sp1) 0 0;font-size:.84rem}
-.fp{color:var(--accent);font-size:.78rem;letter-spacing:.04em}
-.pub{color:var(--muted);font-size:.64rem;word-break:break-all;max-width:380px}
-#app{padding:var(--sp4)}
-header{display:flex;align-items:center;justify-content:space-between;gap:var(--sp3);margin-bottom:var(--sp3)}
-h1{font-size:1.05rem;font-weight:600;letter-spacing:.06em;margin:0}
-.status{display:flex;align-items:center;gap:var(--sp1);min-width:0}
-.status code{color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:250px}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
-.dot.up{background:var(--ok)}.dot.down{background:var(--bad)}
-.controls{display:flex;flex-wrap:wrap;gap:var(--sp2);align-items:end;margin-bottom:var(--sp3)}
-label{display:flex;flex-direction:column;gap:.25rem;font-size:.66rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-input{background:var(--tint);border:1px solid var(--line);color:var(--fg);border-radius:var(--rad);padding:.4rem .5rem;width:5.2rem;font:inherit}
-input:focus{outline:none;border-color:var(--accent)}
-button{background:var(--tint);border:1px solid var(--line);color:var(--fg);border-radius:var(--rad);padding:.45rem .9rem;font:inherit;cursor:pointer;transition:border-color .15s var(--ease)}
-button:hover{border-color:var(--accent)}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--btn-fg);font-weight:600}
-button:disabled{opacity:.5;cursor:default}
-.metrics{display:grid;grid-template-columns:repeat(6,1fr);gap:var(--sp1);margin-bottom:var(--sp3)}
-.metrics div{background:var(--tint);border:1px solid var(--line);border-radius:var(--rad);padding:.55rem .35rem;text-align:center}
-.metrics span{display:block;font-size:1rem;font-weight:600}
-.metrics small{color:var(--muted);font-size:.6rem;text-transform:uppercase;letter-spacing:.05em}
-.tests{display:flex;align-items:center;gap:var(--sp2);margin-bottom:var(--sp3)}
-#secresult{font-size:.75rem;color:var(--muted)}
-#log{background:var(--tint);border:1px solid var(--line);border-radius:var(--rad);padding:var(--sp2);font-size:.72rem;color:var(--muted);height:140px;overflow:auto;white-space:pre-wrap;margin:0}
-@media(max-width:560px){.metrics{grid-template-columns:repeat(3,1fr)}body{padding:var(--sp3)}}
-@media (prefers-reduced-motion: reduce){.geo{animation:none;transition:none;translate:none}.spinner{animation:none}.wrap,.view{transition:none}}
+cat > frontend/static/index.html <<'EOF'
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
+               connect-src 'self' https://cdn.jsdelivr.net https://cloudflare-dns.com https://dns.google https://*.trycloudflare.com;
+               img-src 'self' data:; base-uri 'none'; form-action 'none';
+               upgrade-insecure-requests; require-trusted-types-for 'script'">
+<title>ccenter</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <div class="geo ring r1"></div><div class="geo ring r2"></div><div class="geo ring r3"></div><div class="geo ring r4"></div>
+  <div class="geo line l1"></div><div class="geo line l2"></div><div class="geo line l3"></div>
+  <div class="geo pt d1"></div><div class="geo pt d2"></div><div class="geo pt d3"></div><div class="geo pt d4"></div><div class="geo pt d5"></div>
+</div>
+<div class="wrap">
+  <section id="loader" class="view active">
+    <div class="card">
+      <div class="spinner"></div>
+      <h2 id="stage-title">Starting</h2>
+      <p id="stage-detail" class="detail">Preparing secure channel…</p>
+      <div class="progress"><div id="bar"></div></div>
+      <span id="pct" class="pct">0%</span>
+      <div id="trust" hidden>
+        <p class="q">Do you trust this public key?</p>
+        <code id="fp" class="fp"></code>
+        <code id="pubkey" class="pub"></code>
+        <button id="trustbtn" class="primary">Trust &amp; continue</button>
+      </div>
+    </div>
+  </section>
+  <section id="app" class="view">
+    <header>
+      <h1>ccenter</h1>
+      <div class="status"><span id="dot" class="dot"></span><code id="tunnel"></code></div>
+    </header>
+    <section class="controls">
+      <label>requests<input id="n" type="number" value="200" min="1"></label>
+      <label>concurrency<input id="c" type="number" value="8" min="1"></label>
+      <label>bytes<input id="size" type="number" value="1024" min="0"></label>
+      <button id="start" class="primary">run</button>
+    </section>
+    <section class="metrics">
+      <div><span id="ok">0</span><small>ok</small></div>
+      <div><span id="fail">0</span><small>fail</small></div>
+      <div><span id="rps">–</span><small>rps</small></div>
+      <div><span id="p50">–</span><small>p50 ms</small></div>
+      <div><span id="p95">–</span><small>p95 ms</small></div>
+      <div><span id="max">–</span><small>max ms</small></div>
+    </section>
+    <section class="tests">
+      <button id="tamper">tamper</button>
+      <button id="replay">replay</button>
+      <span id="secresult"></span>
+    </section>
+    <pre id="log"></pre>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
 EOF
 
 cat > frontend/src/app.mjs <<'EOF'
@@ -82,17 +78,13 @@ const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let sess, tunnel = "";
 
-/* ---- cross-platform parallax: mouse + touch + tilt ---- */
+/* ---- parallax: mouse + touch (no deprecated orientation sensor) ---- */
 const bg = document.querySelector(".bg");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let pr = 0;
 const queue = (x, y) => { if (pr || reduce) return; pr = requestAnimationFrame(() => { bg.style.setProperty("--mx", x); bg.style.setProperty("--my", y); pr = 0; }); };
 addEventListener("mousemove", e => queue((e.clientX / innerWidth - .5) * 2, (e.clientY / innerHeight - .5) * 2), { passive: true });
 addEventListener("touchmove", e => { const t = e.touches[0]; if (t) queue((t.clientX / innerWidth - .5) * 2, (t.clientY / innerHeight - .5) * 2); }, { passive: true });
-if (window.DeviceOrientationEvent) addEventListener("deviceorientation", e => {
-  if (e.gamma == null || e.beta == null) return;
-  queue(Math.max(-1, Math.min(1, e.gamma / 30)), Math.max(-1, Math.min(1, (e.beta - 45) / 30)));
-}, { passive: true });
 
 /* ---- fluid box resize ---- */
 const wrap = document.querySelector(".wrap");
@@ -124,23 +116,28 @@ async function retry(fn, what) {
   }
 }
 
-/* ---- true DoH DNS, TTL-aware, 15s default ---- */
+/* ---- true DoH DNS: Cloudflare → Google fallback; TTL-aware; 15s default ---- */
 const DNS_DEFAULT = 15000;
 let dns = { host: "", ip: "", expires: 0 };
+const pick = j => { const a = (j.Answer || []).find(x => x.type === 1); return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null; };
 async function doh(host) {
-  const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: "application/dns-json" } });
-  if (!r.ok) throw new Error("DoH HTTP " + r.status);
-  const j = await r.json();
-  const a = (j.Answer || []).find(x => x.type === 1);
-  return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null;
+  try {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: "application/dns-json" } });
+    if (r.ok) return pick(await r.json());
+  } catch (_) {}
+  const r2 = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`);
+  if (!r2.ok) throw new Error("DoH unreachable");
+  return pick(await r2.json());
 }
 async function dnsReady(host) {
   stage("Connecting to tunnel", "Resolving DNS (DoH)");
   for (;;) {
     if (dns.host === host && dns.expires > Date.now()) return;
-    let res = null; try { res = await doh(host); } catch (_) {}
+    let res;
+    try { res = await doh(host); }
+    catch (_) { return; }                       // resolvers blocked → can't check, proceed to real test
     if (res) { dns = { host, ip: res.ip, expires: Date.now() + res.ttl }; return; }
-    await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");
+    await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");  // explicit NXDOMAIN → wait
   }
 }
 async function refreshDns() {
@@ -254,5 +251,5 @@ boot();
 EOF
 
 npm run build
-git add -A && git commit -m "fluid resize, spacing tokens, mobile parallax, +1px geometry, TTL-aware DoH (15s default)" && git push
+git add -A && git commit -m "DoH: CF->Google fallback + best-effort; drop deprecated orientation; CSP dns.google" && git push
 echo "DONE — hard-refresh"

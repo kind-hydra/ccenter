@@ -4,17 +4,13 @@ const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let sess, tunnel = "";
 
-/* ---- cross-platform parallax: mouse + touch + tilt ---- */
+/* ---- parallax: mouse + touch (no deprecated orientation sensor) ---- */
 const bg = document.querySelector(".bg");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let pr = 0;
 const queue = (x, y) => { if (pr || reduce) return; pr = requestAnimationFrame(() => { bg.style.setProperty("--mx", x); bg.style.setProperty("--my", y); pr = 0; }); };
 addEventListener("mousemove", e => queue((e.clientX / innerWidth - .5) * 2, (e.clientY / innerHeight - .5) * 2), { passive: true });
 addEventListener("touchmove", e => { const t = e.touches[0]; if (t) queue((t.clientX / innerWidth - .5) * 2, (t.clientY / innerHeight - .5) * 2); }, { passive: true });
-if (window.DeviceOrientationEvent) addEventListener("deviceorientation", e => {
-  if (e.gamma == null || e.beta == null) return;
-  queue(Math.max(-1, Math.min(1, e.gamma / 30)), Math.max(-1, Math.min(1, (e.beta - 45) / 30)));
-}, { passive: true });
 
 /* ---- fluid box resize ---- */
 const wrap = document.querySelector(".wrap");
@@ -46,23 +42,28 @@ async function retry(fn, what) {
   }
 }
 
-/* ---- true DoH DNS, TTL-aware, 15s default ---- */
+/* ---- true DoH DNS: Cloudflare → Google fallback; TTL-aware; 15s default ---- */
 const DNS_DEFAULT = 15000;
 let dns = { host: "", ip: "", expires: 0 };
+const pick = j => { const a = (j.Answer || []).find(x => x.type === 1); return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null; };
 async function doh(host) {
-  const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: "application/dns-json" } });
-  if (!r.ok) throw new Error("DoH HTTP " + r.status);
-  const j = await r.json();
-  const a = (j.Answer || []).find(x => x.type === 1);
-  return (j.Status === 0 && a) ? { ip: a.data, ttl: (a.TTL || 15) * 1000 } : null;
+  try {
+    const r = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, { headers: { Accept: "application/dns-json" } });
+    if (r.ok) return pick(await r.json());
+  } catch (_) {}
+  const r2 = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(host)}&type=A`);
+  if (!r2.ok) throw new Error("DoH unreachable");
+  return pick(await r2.json());
 }
 async function dnsReady(host) {
   stage("Connecting to tunnel", "Resolving DNS (DoH)");
   for (;;) {
     if (dns.host === host && dns.expires > Date.now()) return;
-    let res = null; try { res = await doh(host); } catch (_) {}
+    let res;
+    try { res = await doh(host); }
+    catch (_) { return; }                       // resolvers blocked → can't check, proceed to real test
     if (res) { dns = { host, ip: res.ip, expires: Date.now() + res.ttl }; return; }
-    await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");
+    await countdown(DNS_DEFAULT, "DNS not propagated · re-query in");  // explicit NXDOMAIN → wait
   }
 }
 async function refreshDns() {
