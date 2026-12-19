@@ -1,1 +1,110 @@
-function a0_0x464e(){const _0x35847d=['BxvSDgLWBhK','yMX1zq','r2PODfy','zgvZDgLUyxrPB24','z3b1','CMvZB2X2zwrpChrPB25Z','DgvZDa','y29Yzxm','CMDIysGXmdiSmJa0ldaSmc43kq','tLfOwvq','ywrKq29SB3jtDg9W','vfjjqu5htevt','Dg9eyxrHvvjm','Dg9FAgv4','BM9dAhjVBwu','z2v0ugfYyw1LDgvY','BgfUz3m','CgX1z2LUCW','vKvore9s','CMvK','zNjLCxvLBMn5','AgvHzgXLC3nvqq','CMDIkdaSmJu1ldi1nsK','t2LdrKO','DgfU','AgfUzW','y3j5ChrVx2HHC2G','y3jLyxrLuhjVz3jHBq','mtK3odm5EMXrtezO','D2vIz2W','Bg9VCa','C2HHzgvYu291CMnL','y29TCgLSzvnOywrLCG','ChjLy2LZAw9Uig1LzgL1BxaGzMXVyxq7DM9PzcbTywLUkcL7z2XFrNjHz0nVBg9YpxzLyZqOz2XFrNjHz0nVB3jKlNGVnJqUlgDSx0zYywDdB29Yzc55lZy0lIWWlJuSms4Po30','uKDcqq','rgf0zvrPBwvgB3jTyxq','otmWDgTswKjy','y2fSBa','Bwf4vg91y2HqB2LUDhm','BgfUz3vHz2vZ','mta1nJKZs3LczMvs','mtqWmtbWrLzxAve','ywnVCW','BwvT','zMLSBfn0EwXL','odm0otuYq2n0uMPl','u1rbveLdx0rsqvC','DMfSDwu','zgv2AwnLtwvTB3j5','uurSEKi','BgvUz3rO','D2LKDgG','sg1OtM8','mZq2ndqXmLflrwHfqq','zMLSBfrLEhq','zMv0y2G','uhPHwe4','y29SB3jezxb0Aa','zMLSBfjLy3q','y2fUDMfZ','i2y2ma','CMvHzhK','ywjJ','mtfWDcbUBY1YzwfSlwzVBNqTmtiZ','qvjsqvLFqLvgrKvs','DhjPyw5NBgu','zxzHBa','yxr0CMLIDxrLihzLyZiGCdT2B2LKig1HAw4OkxTNBf9qB3nPDgLVBJ12zwm0khaSmc4Sms4Po30','CMvXDwvZDefKyxb0zxi','EKr6BuS','A2v5CW','ufbJCu0','rLjbr01ftLrFu0Hbrevs','C2nYzwvU','C1nuD1y','v0PIBfi','Dg91y2G','rgn2qui','DMvYDgv4qxr0CMLIug9PBNrLCG','zNjVBv9ZDhjPBMC','y2HYB21L','ChjVDg90ExbL','ohbQBLPcCa','y3jLyxrLrwXLBwvUDa','yMvNAw5qyxrO','vwjlEvm','y29UBMvJDa','mtq4ote3m3Prq2Lnvq','Dg9tDhjPBMC','AgfYzhDHCMvdB25JDxjYzw5JEq','mtqZntC3mdbotxbLrxa','C3rHCNq','uKvorevsrvi'];a0_0x464e=function(){return _0x35847d;};return a0_0x464e();}const a0_0x23c638=a0_0x19a5;(function(_0x8b8d18,_0x2ead98){const _0x54bc49=a0_0x19a5,_0x3012ac=_0x8b8d18();while(!![]){try{const _0x1eecef=parseInt(_0x54bc49(0x1c8))/0x1*(parseInt(_0x54bc49(0x1fe))/0x2)+parseInt(_0x54bc49(0x1d4))/0x3+-parseInt(_0x54bc49(0x1e1))/0x4+-parseInt(_0x54bc49(0x1d5))/0x5*(parseInt(_0x54bc49(0x1d0))/0x6)+-parseInt(_0x54bc49(0x1a6))/0x7+-parseInt(_0x54bc49(0x1d9))/0x8+parseInt(_0x54bc49(0x1a9))/0x9;if(_0x1eecef===_0x2ead98)break;else _0x3012ac['push'](_0x3012ac['shift']());}catch(_0x238954){_0x3012ac['push'](_0x3012ac['shift']());}}}(a0_0x464e,0xc460e));import a0_0x307a04 from'../node_modules/libsodium-wrappers/dist/modules/libsodium-wrappers.js';const H=_0x1130b8=>a0_0x307a04[a0_0x23c638(0x1b9)](a0_0x307a04['crypto_hash'](_0x1130b8)['slice'](0x0,0x10)),S=_0x214024=>a0_0x307a04[a0_0x23c638(0x1fb)](_0x214024),timeout=(_0x34a00b,_0x20cba5)=>Promise['race']([_0x34a00b,new Promise(_0x1c10d7=>setTimeout(()=>_0x1c10d7(null),_0x20cba5))]);export async function solvePow(_0x1c259f,_0xdae9af,_0x46d1a8){const _0x32f21f=a0_0x23c638,_0x5a9c81={'LLCWb':function(_0x4b7e53,_0x5dcaa3){return _0x4b7e53>=_0x5dcaa3;},'GjhtV':function(_0x501723,_0x4ade29){return _0x501723&_0x4ade29;}};await a0_0x307a04['ready'];const _0x4e9a5e=a0_0x307a04['from_hex'](_0x1c259f),_0x29a219=new Uint8Array(_0x4e9a5e['length']+0x4);_0x29a219['set'](_0x4e9a5e);const _0x2561cd=new DataView(_0x29a219['buffer']),_0x400c33=_0x411dc8=>{let _0xa87f4=0x0;for(const _0x3dbf65 of _0x411dc8){if(_0x3dbf65===0x0){_0xa87f4+=0x8;continue;}_0xa87f4+=Math['clz32'](_0x3dbf65)-0x18;break;}return _0xa87f4;};for(let _0x8a82cb=0x0;;_0x8a82cb++){_0x2561cd['setUint32'](_0x4e9a5e[_0x32f21f(0x1de)],_0x8a82cb,!![]);if(_0x5a9c81['LLCWb'](_0x400c33(a0_0x307a04['crypto_hash'](_0x29a219)),_0xdae9af))return{'challenge':_0x1c259f,'nonce':_0x8a82cb};_0x5a9c81[_0x32f21f(0x1ae)](_0x8a82cb,0x3fff)===0x0&&(_0x46d1a8?.(_0x8a82cb),await new Promise(_0x2d29e1=>setTimeout(_0x2d29e1,0x0)));if(_0x8a82cb===0xffffffff)throw new Error('pow\x20exhausted');}}async function gpu(){const _0x5f2037=a0_0x23c638,_0x4eab3c={'QDlzB':function(_0x41ab9e,_0x5c9f7f,_0x4d8f8d){return _0x41ab9e(_0x5c9f7f,_0x4d8f8d);},'AQFzm':_0x5f2037(0x1cd),'COlCF':function(_0x368c91,_0x1abbc3){return _0x368c91*_0x1abbc3;},'SWjFG':function(_0x119556,_0xf96d39){return _0x119556(_0xf96d39);},'onVoq':function(_0x46bc55,_0x196529){return _0x46bc55(_0x196529);}};await a0_0x307a04[_0x5f2037(0x1e9)];const _0x460a41={'webgl':null,'webgpu':null,'renderer':'','vendor':''};try{const _0x256a63=document['createElement']('canvas');_0x256a63['width']=_0x256a63['height']=0x40;const _0x101055=_0x256a63['getContext'](_0x5f2037(0x1c9));_0x460a41['renderer']=_0x101055['getParameter'](_0x101055[_0x5f2037(0x1ab)]),_0x460a41['vendor']=_0x101055[_0x5f2037(0x1bb)](_0x101055[_0x5f2037(0x1be)]);const _0x49d364=(_0x5c9be4,_0x4a0d12)=>{const _0x4a63b1=_0x5f2037,_0xaec54=_0x101055['createShader'](_0x5c9be4);return _0x101055[_0x4a63b1(0x1cb)](_0xaec54,_0x4a0d12),_0x101055[_0x4a63b1(0x1cc)](_0xaec54),_0xaec54;},_0x5df51d=_0x101055[_0x5f2037(0x1c7)]();_0x101055['attachShader'](_0x5df51d,_0x49d364(_0x101055['VERTEX_SHADER'],_0x5f2037(0x1ef))),_0x101055['attachShader'](_0x5df51d,_0x4eab3c[_0x5f2037(0x1dd)](_0x49d364,_0x101055[_0x5f2037(0x1f4)],_0x4eab3c['AQFzm'])),_0x101055['linkProgram'](_0x5df51d),_0x101055['useProgram'](_0x5df51d);const _0x141061=_0x101055['createBuffer']();_0x101055['bindBuffer'](_0x101055[_0x5f2037(0x1ec)],_0x141061),_0x101055['bufferData'](_0x101055['ARRAY_BUFFER'],new Float32Array([-0x1,-0x1,0x3,-0x1,-0x1,0x3]),_0x101055[_0x5f2037(0x1da)]);const _0x307ab7=_0x101055['getAttribLocation'](_0x5df51d,'p');_0x101055['enableVertexAttribArray'](_0x307ab7),_0x101055[_0x5f2037(0x1fa)](_0x307ab7,0x2,_0x101055['FLOAT'],![],0x0,0x0),_0x101055['drawArrays'](_0x101055[_0x5f2037(0x1b7)],0x0,0x3);const _0x1ab2b6=new Uint8Array(_0x4eab3c['COlCF'](0x40*0x40,0x4));_0x101055['readPixels'](0x0,0x0,0x40,0x40,_0x101055[_0x5f2037(0x1ce)],_0x101055['UNSIGNED_BYTE'],_0x1ab2b6),_0x460a41['webgl']=_0x4eab3c['SWjFG'](H,_0x1ab2b6);}catch(_0x133d7a){}try{if(navigator[_0x5f2037(0x1b0)]){const _0x5d105c=await navigator['gpu'][_0x5f2037(0x1f0)]();if(_0x5d105c){const _0x23d6c0={};for(const _0x31e1ef in _0x5d105c['limits'])_0x23d6c0[_0x31e1ef]=_0x5d105c['limits'][_0x31e1ef];_0x460a41['webgpu']=H(_0x4eab3c['onVoq'](S,JSON['stringify']({'info':_0x5d105c['info']||{},'lim':_0x23d6c0,'feat':[..._0x5d105c['features']]})));}}}catch(_0x4890df){}return _0x460a41;}function a0_0x19a5(_0x58d21e,_0xab9ae6){_0x58d21e=_0x58d21e-0x1a3;const _0x464ebb=a0_0x464e();let _0x19a50f=_0x464ebb[_0x58d21e];if(a0_0x19a5['QTjpGh']===undefined){var _0x5928bf=function(_0x54e679){const _0x3340c5='abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+/=';let _0x1de9c6='',_0x3d78cd='';for(let _0x1b0aad=0x0,_0x35e269,_0x3b6153,_0x552707=0x0;_0x3b6153=_0x54e679['charAt'](_0x552707++);~_0x3b6153&&(_0x35e269=_0x1b0aad%0x4?_0x35e269*0x40+_0x3b6153:_0x3b6153,_0x1b0aad++%0x4)?_0x1de9c6+=String['fromCharCode'](0xff&_0x35e269>>(-0x2*_0x1b0aad&0x6)):0x0){_0x3b6153=_0x3340c5['indexOf'](_0x3b6153);}for(let _0x3578b3=0x0,_0x34d5d0=_0x1de9c6['length'];_0x3578b3<_0x34d5d0;_0x3578b3++){_0x3d78cd+='%'+('00'+_0x1de9c6['charCodeAt'](_0x3578b3)['toString'](0x10))['slice'](-0x2);}return decodeURIComponent(_0x3d78cd);};a0_0x19a5['lboxOh']=_0x5928bf,a0_0x19a5['szHCSN']={},a0_0x19a5['QTjpGh']=!![];}const _0x56a184=_0x464ebb[0x0];a0_0x19a5['jeCHgs']!==_0x56a184&&(a0_0x19a5['szHCSN']={},a0_0x19a5['jeCHgs']=_0x56a184);const _0x454731=a0_0x19a5['szHCSN'][_0x58d21e];return _0x454731===undefined?(_0x19a50f=a0_0x19a5['lboxOh'](_0x19a50f),a0_0x19a5['szHCSN'][_0x58d21e]=_0x19a50f):_0x19a50f=_0x454731,_0x19a50f;}async function canvas2d(){const _0x4d2628=a0_0x23c638,_0x245e91={'UbKyS':_0x4d2628(0x1b4),'eJdyd':'Cwm\x20fjordbank\x20glyphs\x20vext\x20quiz,\x20😃','sSTwV':_0x4d2628(0x1ac),'yAXeJ':function(_0x45195a,_0x4b1a14){return _0x45195a(_0x4b1a14);}};await a0_0x307a04[_0x4d2628(0x1e9)];const _0x2fe02b=document[_0x4d2628(0x1ff)](_0x4d2628(0x1e7));_0x2fe02b['width']=0xdc,_0x2fe02b['height']=0x3c;const _0xf9bbac=_0x2fe02b['getContext']('2d');_0xf9bbac['textBaseline']='alphabetic',_0xf9bbac[_0x4d2628(0x1d8)]=_0x4d2628(0x1e8),_0xf9bbac[_0x4d2628(0x1e6)](0xa,0xa,0x64,0x14),_0xf9bbac[_0x4d2628(0x1d8)]='#069',_0xf9bbac['font']=_0x4d2628(0x1eb),_0xf9bbac['fillText']('Cwm\x20fjordbank\x20glyphs\x20vext\x20quiz,\x20😃',0x2,0xf),_0xf9bbac[_0x4d2628(0x1d8)]=_0x245e91[_0x4d2628(0x1a4)],_0xf9bbac['font']='18pt\x20Arial',_0xf9bbac[_0x4d2628(0x1e2)](_0x245e91['eJdyd'],0x4,0x2d),_0xf9bbac['globalCompositeOperation']=_0x245e91[_0x4d2628(0x1f6)],_0xf9bbac['fillStyle']='rgb(255,0,255)',_0xf9bbac[_0x4d2628(0x1a3)](),_0xf9bbac['arc'](0x32,0x1e,0x14,0x0,Math['PI']*0x2),_0xf9bbac['fill'](),_0xf9bbac[_0x4d2628(0x1d8)]=_0x4d2628(0x1c2),_0xf9bbac[_0x4d2628(0x1a3)](),_0xf9bbac['arc'](0x46,0x1e,0x14,0x0,Math['PI']*0x2),_0xf9bbac['fill']();const _0x149796=_0xf9bbac['createLinearGradient'](0x0,0x0,0xdc,0x0);return _0x149796[_0x4d2628(0x1b6)](0x0,_0x4d2628(0x1bf)),_0x149796['addColorStop'](0x1,_0x4d2628(0x1ad)),_0xf9bbac['fillStyle']=_0x149796,_0xf9bbac['fillRect'](0x78,0xa,0x5a,0x28),H(_0x245e91['yAXeJ'](S,_0x2fe02b[_0x4d2628(0x1b8)]()));}async function audio(){const _0x152896=a0_0x23c638,_0x1e2a9b={'PPcqM':function(_0x67b8d9,_0x3d3bdc){return _0x67b8d9(_0x3d3bdc);},'NQhYT':function(_0x1c0c33,_0x1a1f05){return _0x1c0c33(_0x1a1f05);}};try{const _0x578540=new(window['OfflineAudioContext']||window['webkitOfflineAudioContext'])(0x1,0x1388,0xac44),_0x3ac5f1=_0x578540['createOscillator']();_0x3ac5f1['type']=_0x152896(0x1ed),_0x3ac5f1[_0x152896(0x1c0)]['value']=0x2710;const _0x2fb301=_0x578540['createDynamicsCompressor']();_0x2fb301['threshold'][_0x152896(0x1db)]=-0x32,_0x2fb301['knee'][_0x152896(0x1db)]=0x28,_0x2fb301['ratio'][_0x152896(0x1db)]=0xc,_0x2fb301['attack']['value']=0x0,_0x2fb301['release']['value']=0.25,_0x3ac5f1[_0x152896(0x1a5)](_0x2fb301),_0x2fb301['connect'](_0x578540[_0x152896(0x1af)]),_0x3ac5f1[_0x152896(0x1aa)](0x0);const _0x7a313f=await _0x578540['startRendering']();let _0x590e97=0x0;for(let _0x225314=0x1194;_0x225314<0x1388;_0x225314++)_0x590e97+=Math['abs'](_0x7a313f['getChannelData'](0x0)[_0x225314]);return await a0_0x307a04[_0x152896(0x1e9)],_0x1e2a9b[_0x152896(0x1f3)](H,S(_0x1e2a9b[_0x152896(0x1b5)](String,_0x590e97)));}catch(_0x3aa306){return null;}}function env(){const _0x341bd4=a0_0x23c638,_0x1db996={};return _0x1db996['webdriver']=navigator['webdriver']===!![],_0x1db996[_0x341bd4(0x1c1)]=/HeadlessChrome|PhantomJS|Selenium|puppeteer|playwright/i['test'](navigator['userAgent']),_0x1db996['noChrome']=!window[_0x341bd4(0x1fc)],_0x1db996[_0x341bd4(0x1bd)]=navigator['plugins']?navigator['plugins']['length']:-0x1,_0x1db996[_0x341bd4(0x1bc)]=navigator[_0x341bd4(0x1d3)]?navigator['languages']['length']:0x0,_0x1db996['cdc']=Object[_0x341bd4(0x1f2)](window)['some'](_0x26ffeb=>/cdc_|domAutomation|__selenium|__webdriver/['test'](_0x26ffeb)),_0x1db996[_0x341bd4(0x1b3)]=navigator[_0x341bd4(0x1a8)]||0x0,_0x1db996['mem']=navigator[_0x341bd4(0x1dc)]||0x0,_0x1db996[_0x341bd4(0x1f5)]=[screen[_0x341bd4(0x1df)],screen['height'],screen[_0x341bd4(0x1e5)]],_0x1db996['touch']=navigator[_0x341bd4(0x1d2)]||0x0,_0x1db996['tz']=Intl[_0x341bd4(0x1cf)]()[_0x341bd4(0x1b1)]()['timeZone'],_0x1db996;}function integrity(){const _0x7bbc6e=a0_0x23c638,_0x3eb865={'udwAP':function(_0x5ef6ea,_0xceb9e0){return _0x5ef6ea(_0xceb9e0);},'pdHkh':function(_0x4cf3b3,_0x14fe9a){return _0x4cf3b3===_0x14fe9a;},'xAPNQ':function(_0x308681,_0x7cc6a3){return _0x308681===_0x7cc6a3;},'OiCFJ':function(_0x1e7a7e,_0x2064c5){return _0x1e7a7e(_0x2064c5);}},_0xcb962c=_0x57b21b=>/\{\s*\[native code\]\s*\}/['test'](Function[_0x7bbc6e(0x1fd)][_0x7bbc6e(0x1a7)][_0x7bbc6e(0x1d1)](_0x57b21b));return{'fetch':_0xcb962c(window[_0x7bbc6e(0x1e3)]),'toString':_0xcb962c(Function[_0x7bbc6e(0x1fd)]['toString']),'eval':_0x3eb865[_0x7bbc6e(0x1c3)](_0xcb962c,window[_0x7bbc6e(0x1ee)]),'canvas':_0xcb962c(HTMLCanvasElement[_0x7bbc6e(0x1fd)]['toDataURL']),'webgl':_0xcb962c(WebGLRenderingContext['prototype']['getParameter']),'wasm':((()=>{const _0x2d1f3d=_0x7bbc6e,_0x4ef791={'DcvAB':function(_0x3fb6db,_0x44a1f4){return _0x3fb6db(_0x44a1f4);}};try{return _0x3eb865['pdHkh'](a0_0x307a04[_0x2d1f3d(0x1c6)](S(_0x2d1f3d(0x1ea)))[_0x2d1f3d(0x1de)],0x40);}catch(_0x845090){if(_0x3eb865['xAPNQ']('PzaXN',_0x2d1f3d(0x1e4)))return![];else{const _0x3e8d30=_0x347543=>/\{\s*\[native code\]\s*\}/[_0x2d1f3d(0x1b2)](_0x281026[_0x2d1f3d(0x1fd)][_0x2d1f3d(0x1a7)]['call'](_0x347543));return{'fetch':_0x3e8d30(_0x4bab3e['fetch']),'toString':_0x3eb865['udwAP'](_0x3e8d30,_0x558dde[_0x2d1f3d(0x1fd)]['toString']),'eval':_0x3e8d30(_0x5e41f9[_0x2d1f3d(0x1ee)]),'canvas':_0x3e8d30(_0x578f90[_0x2d1f3d(0x1fd)]['toDataURL']),'webgl':_0x3e8d30(_0x481ade['prototype'][_0x2d1f3d(0x1bb)]),'wasm':((()=>{const _0x32225e=_0x2d1f3d;try{return _0x2b6c3d['crypto_hash'](_0x4ef791[_0x32225e(0x1f9)](_0x1368ed,_0x32225e(0x1ea)))[_0x32225e(0x1de)]===0x40;}catch(_0xfa716c){return![];}})())};}}})())};}const mathfp=()=>[Math[a0_0x23c638(0x1c4)](-0x17e43c8800759c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000),Math['sin'](0x17e43c8800759c00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000),Math[a0_0x23c638(0x1d6)](0.123456789),Math['expm1'](1e-10)]['join'](',');export function selfDestruct(_0xc38469='throw'){const _0x51cd4a=a0_0x23c638,_0x13b507={'zDzmK':function(_0x3125ae,_0x35e35f){return _0x3125ae===_0x35e35f;},'FGTal':_0x51cd4a(0x1ca)};if(_0x13b507[_0x51cd4a(0x1f1)](_0xc38469,_0x51cd4a(0x1c5)))while(!![]){}if(_0xc38469===_0x13b507['FGTal'])for(;;){Math['random']();}_0xc38469==='recurse'&&function _0x51a2d8(){_0x51a2d8();}();throw new Error('integrity\x20violation');}export async function assess(_0x267bf8=null){const _0x16d60e=a0_0x23c638,_0x37d829={'BqxSX':function(_0x504523){return _0x504523();},'HmhNo':function(_0x5cf1be,_0xa54be5,_0x4a7633){return _0x5cf1be(_0xa54be5,_0x4a7633);},'RMOEX':function(_0x957974,_0x4c095b){return _0x957974===_0x4c095b;},'kkLRD':function(_0x12a167,_0x80e62b){return _0x12a167<=_0x80e62b;},'WJblR':function(_0x545f60,_0x55de55){return _0x545f60(_0x55de55);}};await a0_0x307a04['ready'];const _0x5c4901=await timeout(_0x37d829['BqxSX'](gpu),0xbb8)||{'webgl':null,'webgpu':null,'renderer':'','vendor':''},_0x5daee8=await _0x37d829[_0x16d60e(0x1e0)](timeout,canvas2d(),0x7d0)||'',_0x242778=await timeout(audio(),0x7d0),_0x497690=env(),_0x5c1b3a=integrity(),_0x46a5f9=mathfp(),_0x524d52=_0x497690['webdriver']||_0x497690[_0x16d60e(0x1c1)]||_0x497690['cdc']||!_0x5c1b3a['fetch']||!_0x5c1b3a['toString']||!_0x5c1b3a['wasm'];let _0x95572a=0x0;if(_0x497690[_0x16d60e(0x1ba)])_0x95572a++;if(_0x37d829['RMOEX'](_0x497690['plugins'],0x0))_0x95572a++;if(_0x497690[_0x16d60e(0x1bc)]===0x0)_0x95572a++;if(_0x37d829['kkLRD'](_0x497690['cores'],0x2))_0x95572a++;if(_0x497690['mem']&&_0x497690[_0x16d60e(0x1d7)]<=0x2)_0x95572a++;if(/swiftshader|llvmpipe|software/i[_0x16d60e(0x1b2)](_0x5c4901['renderer']||''))_0x95572a+=0x2;if(!_0x5c4901['webgl'])_0x95572a++;if(!_0x242778)_0x95572a++;const _0x12aab9=_0x37d829['WJblR'](H,_0x37d829[_0x16d60e(0x1f7)](S,JSON['stringify']({'g':_0x5c4901,'c2':_0x5daee8,'a':_0x242778,'m':_0x46a5f9,'d':[_0x497690[_0x16d60e(0x1b3)],_0x497690[_0x16d60e(0x1d7)],_0x497690['screen'],_0x497690['tz'],_0x497690[_0x16d60e(0x1f8)]]})));if(_0x524d52&&_0x267bf8)selfDestruct(_0x267bf8);return{'fp':_0x12aab9,'hard':_0x524d52,'soft':_0x95572a,'score':_0x95572a+(_0x524d52?0x64:0x0),'signals':{'env':_0x497690,'integrity':_0x5c1b3a,'gpu':_0x5c4901,'canvas':_0x5daee8,'audio':_0x242778}};}
+import sodium from "../node_modules/libsodium-wrappers/dist/modules/libsodium-wrappers.js";
+const H = x => sodium.to_hex(sodium.crypto_hash(x).slice(0, 16));
+const S = s => sodium.from_string(s);
+const timeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+
+export async function solvePow(challengeHex, difficulty, onProgress) {
+  await sodium.ready;
+  const ch = sodium.from_hex(challengeHex), buf = new Uint8Array(ch.length + 4); buf.set(ch);
+  const dv = new DataView(buf.buffer);
+  const lz = h => { let n = 0; for (const b of h) { if (b === 0) { n += 8; continue; } n += Math.clz32(b) - 24; break; } return n; };
+  for (let nonce = 0; ; nonce++) {
+    dv.setUint32(ch.length, nonce, true);
+    if (lz(sodium.crypto_hash(buf)) >= difficulty) return { challenge: challengeHex, nonce };
+    if ((nonce & 0x3fff) === 0) { onProgress?.(nonce); await new Promise(r => setTimeout(r, 0)); }
+    if (nonce === 0xffffffff) throw new Error("pow exhausted");
+  }
+}
+
+async function gpu() {
+  await sodium.ready;
+  const out = { webgl: null, webgpu: null, renderer: "", vendor: "" };
+  try {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const gl = c.getContext("webgl");
+    out.renderer = gl.getParameter(gl.RENDERER); out.vendor = gl.getParameter(gl.VENDOR);
+    const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return o; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}"));
+    gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, "precision mediump float;void main(){gl_FragColor=vec4(gl_FragCoord.x/64.,gl_FragCoord.y/64.,0.5,1.);}"));
+    gl.linkProgram(pr); gl.useProgram(pr);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,3,-1,-1,3]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    const px = new Uint8Array(64 * 64 * 4); gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    out.webgl = H(px);
+  } catch (_) {}
+  try {
+    if (navigator.gpu) { const ad = await navigator.gpu.requestAdapter();
+      if (ad) { const lim = {}; for (const k in ad.limits) lim[k] = ad.limits[k];
+        out.webgpu = H(S(JSON.stringify({ info: ad.info || {}, lim, feat: [...ad.features] }))); } }
+  } catch (_) {}
+  return out;
+}
+async function canvas2d() {
+  await sodium.ready;
+  const c = document.createElement("canvas"); c.width = 220; c.height = 60; const x = c.getContext("2d");
+  x.textBaseline = "alphabetic"; x.fillStyle = "#f60"; x.fillRect(10, 10, 100, 20);
+  x.fillStyle = "#069"; x.font = "11pt no-real-font-123"; x.fillText("Cwm fjordbank glyphs vext quiz, 😃", 2, 15);
+  x.fillStyle = "rgba(102,204,0,0.7)"; x.font = "18pt Arial"; x.fillText("Cwm fjordbank glyphs vext quiz, 😃", 4, 45);
+  x.globalCompositeOperation = "multiply";
+  x.fillStyle = "rgb(255,0,255)"; x.beginPath(); x.arc(50, 30, 20, 0, Math.PI * 2); x.fill();
+  x.fillStyle = "rgb(0,255,255)"; x.beginPath(); x.arc(70, 30, 20, 0, Math.PI * 2); x.fill();
+  const g = x.createLinearGradient(0, 0, 220, 0); g.addColorStop(0, "red"); g.addColorStop(1, "blue");
+  x.fillStyle = g; x.fillRect(120, 10, 90, 40);
+  return H(S(c.toDataURL()));
+}
+async function audio() {
+  try {
+    const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 5000, 44100);
+    const o = ac.createOscillator(); o.type = "triangle"; o.frequency.value = 10000;
+    const comp = ac.createDynamicsCompressor();
+    comp.threshold.value = -50; comp.knee.value = 40; comp.ratio.value = 12; comp.attack.value = 0; comp.release.value = 0.25;
+    o.connect(comp); comp.connect(ac.destination); o.start(0);
+    const buf = await ac.startRendering(); let sum = 0; for (let i = 4500; i < 5000; i++) sum += Math.abs(buf.getChannelData(0)[i]);
+    await sodium.ready; return H(S(String(sum)));
+  } catch (_) { return null; }
+}
+function env() {
+  const e = {};
+  e.webdriver = navigator.webdriver === true;
+  e.headlessUA = /HeadlessChrome|PhantomJS|Selenium|puppeteer|playwright/i.test(navigator.userAgent);
+  e.noChrome = !window.chrome;
+  e.plugins = navigator.plugins ? navigator.plugins.length : -1;
+  e.langs = navigator.languages ? navigator.languages.length : 0;
+  e.cdc = Object.keys(window).some(k => /cdc_|domAutomation|__selenium|__webdriver/.test(k));
+  e.cores = navigator.hardwareConcurrency || 0; e.mem = navigator.deviceMemory || 0;
+  e.screen = [screen.width, screen.height, screen.colorDepth]; e.touch = navigator.maxTouchPoints || 0;
+  e.tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return e;
+}
+function integrity() {
+  const native = f => /\{\s*\[native code\]\s*\}/.test(Function.prototype.toString.call(f));
+  return { fetch: native(window.fetch), toString: native(Function.prototype.toString), eval: native(window.eval),
+    canvas: native(HTMLCanvasElement.prototype.toDataURL), webgl: native(WebGLRenderingContext.prototype.getParameter),
+    wasm: (() => { try { return sodium.crypto_hash(S("abc")).length === 64; } catch (_) { return false; } })() };
+}
+const mathfp = () => [Math.tan(-1e300), Math.sin(1e300), Math.acos(0.123456789), Math.expm1(1e-10)].join(",");
+export function selfDestruct(mode = "throw") {
+  if (mode === "hang") { while (true) {} }
+  if (mode === "loop") { for (;;) { Math.random(); } }
+  if (mode === "recurse") { (function f() { f(); })(); }
+  throw new Error("integrity violation");
+}
+export async function assess(sabotageMode = null) {
+  await sodium.ready;
+  const g = (await timeout(gpu(), 3000)) || { webgl: null, webgpu: null, renderer: "", vendor: "" };
+  const c2 = (await timeout(canvas2d(), 2000)) || "";
+  const a = await timeout(audio(), 2000);
+  const e = env(), integ = integrity(), m = mathfp();
+  const hard = e.webdriver || e.headlessUA || e.cdc || !integ.fetch || !integ.toString || !integ.wasm;
+  let soft = 0;
+  if (e.noChrome) soft++; if (e.plugins === 0) soft++; if (e.langs === 0) soft++;
+  if (e.cores <= 2) soft++; if (e.mem && e.mem <= 2) soft++;
+  if (/swiftshader|llvmpipe|software/i.test(g.renderer || "")) soft += 2;
+  if (!g.webgl) soft++; if (!a) soft++;
+  const fp = H(S(JSON.stringify({ g, c2, a, m, d: [e.cores, e.mem, e.screen, e.tz, e.touch] })));
+  if (hard && sabotageMode) selfDestruct(sabotageMode);
+  return { fp, hard, soft, score: soft + (hard ? 100 : 0), signals: { env: e, integrity: integ, gpu: g, canvas: c2, audio: a } };
+}
