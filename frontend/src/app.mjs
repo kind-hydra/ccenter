@@ -44,9 +44,9 @@ async function connect() {
   let n = 0;
   for (;;) {
     try {
-      stage("Connecting", "Fetching tunnel"); setBar(30);
+      if (n === 0) { stage("Connecting", "Fetching tunnel"); setBar(30); }
       await refreshTunnel();
-      stage("Connecting", "Verifying"); setBar(70);
+      if (n === 0) { stage("Connecting", "Verifying"); setBar(70); }
       await rpc({ path: "/echo", i: 0, pad: "x" });
       setBar(100); setError(false);
       return;
