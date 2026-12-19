@@ -83,7 +83,7 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
                 c
             } else {
                 let mut c = Command::new("ssh");
-                c.args(["-N", "-R", &format!("80:localhost:{port}"), "-o", "StrictHostKeyChecking=no",
+                c.args(["-n", "-R", &format!("80:localhost:{port}"), "-o", "StrictHostKeyChecking=no",
                        "-o", "UserKnownHostsFile=/dev/null", "-o", "ServerAliveInterval=30",
                        "-o", "ExitOnForwardFailure=yes", "serveo.net"]);
                 c
