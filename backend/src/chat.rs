@@ -75,6 +75,8 @@ impl Chat {
     }
     pub fn since(&self, since: u64) -> Vec<Value> { self.messages.lock().unwrap().iter().filter(|m| m["id"].as_u64().unwrap_or(0) > since).cloned().collect() }
     pub fn store_media(&self, mime: &str, bytes: Vec<u8>) -> String {
+        const OK: &[&str] = &["image/png","image/jpeg","image/gif","image/webp","audio/webm","audio/ogg","audio/mpeg","video/mp4","video/webm"];
+        let mime = if OK.contains(&mime) { mime } else { "application/octet-stream" };
         let id = format!("{}{:x}", now_ms(), rid());
         std::fs::create_dir_all("media").ok();
         std::fs::write(format!("media/{id}"), &bytes).ok();
@@ -82,6 +84,7 @@ impl Chat {
         self.media.lock().unwrap().insert(id.clone(), (mime.to_string(), bytes)); id
     }
     pub fn get_media(&self, id: &str) -> Option<(String, Vec<u8>)> {
+        if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_hexdigit()) { return None; }
         if let Some(m) = self.media.lock().unwrap().get(id) { return Some(m.clone()); }
         let bytes = std::fs::read(format!("media/{id}")).ok()?;
         let mime = std::fs::read_to_string(format!("media/{id}.mime")).unwrap_or_else(|_| "application/octet-stream".into());

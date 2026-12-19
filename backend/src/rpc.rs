@@ -8,15 +8,15 @@ use std::io::Read;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Response, Server};
-struct State { sk: box_::SecretKey, origin: String, seen: Mutex<HashMap<String,i64>>, pow: Mutex<HashMap<String,(i64,u32)>>, tokens: Mutex<HashMap<String,i64>>, rate: Mutex<HashMap<String,(f64,i64)>>, chat: Arc<Chat> }
+struct State { sk: box_::SecretKey, origin: String, seen: Mutex<HashMap<String,i64>>, pow: Mutex<HashMap<String,(i64,u32)>>, tokens: Mutex<HashMap<String,i64>>, rate: Mutex<HashMap<String,(f64,i64)>>, tok_rate: Mutex<HashMap<String,(f64,i64)>>, chat: Arc<Chat> }
 fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64 }
 fn hdr(k:&[u8],v:&[u8])->Header{Header::from_bytes(k,v).unwrap()}
 fn header(req:&tiny_http::Request,name:&str)->String{for h in req.headers(){if h.field.as_str().as_str().eq_ignore_ascii_case(name){return h.value.as_str().to_string();}}String::new()}
 fn client_ip(req:&tiny_http::Request)->String{let cf=header(req,"CF-Connecting-IP");if !cf.is_empty(){return cf;}let xf=header(req,"X-Forwarded-For");if !xf.is_empty(){return xf.split(',').next().unwrap_or("").trim().to_string();}"unknown".to_string()}
 fn cors(o:&str)->Vec<Header>{vec![hdr(b"Access-Control-Allow-Origin",o.as_bytes()),hdr(b"Access-Control-Allow-Methods",b"GET, POST, OPTIONS"),hdr(b"Access-Control-Allow-Headers",b"Content-Type")]}
 fn respond(req:tiny_http::Request,code:u16,body:String,o:&str){let mut r=Response::from_string(body).with_status_code(code).with_header(hdr(b"Content-Type",b"application/json")).with_header(hdr(b"Cache-Control",b"no-store"));for h in cors(o){r=r.with_header(h);}let _=req.respond(r);}
-fn respond_media(req:tiny_http::Request,mime:&str,bytes:Vec<u8>,o:&str){let mut r=Response::from_data(bytes).with_status_code(200).with_header(hdr(b"Content-Type",mime.as_bytes())).with_header(hdr(b"Cache-Control",b"public, max-age=31536000"));for h in cors(o){r=r.with_header(h);}let _=req.respond(r);}
-pub fn serve(listener:std::net::TcpListener,origin:String,sk:box_::SecretKey)->Result<()>{let server=Server::from_listener(listener,None).map_err(|e|anyhow::anyhow!("server: {e}"))?;log::log("rpc","listening on http://127.0.0.1 (inherited socket if reloading)");let chat=Arc::new(Chat::new());{let c=chat.clone();std::thread::spawn(move||loop{c.flush();std::thread::sleep(std::time::Duration::from_millis(200));});}let st=Arc::new(State{sk,origin,seen:Mutex::new(HashMap::new()),pow:Mutex::new(HashMap::new()),tokens:Mutex::new(HashMap::new()),rate:Mutex::new(HashMap::new()),chat});for req in server.incoming_requests(){let s=st.clone();std::thread::spawn(move||handle(req,s));}Ok(())}
+fn respond_media(req:tiny_http::Request,mime:&str,bytes:Vec<u8>,o:&str){let disp=if mime=="application/octet-stream"{"attachment"}else{"inline"};let mut r=Response::from_data(bytes).with_status_code(200).with_header(hdr(b"Content-Type",mime.as_bytes())).with_header(hdr(b"X-Content-Type-Options",b"nosniff")).with_header(hdr(b"Content-Disposition",disp.as_bytes())).with_header(hdr(b"Cache-Control",b"public, max-age=31536000"));for h in cors(o){r=r.with_header(h);}let _=req.respond(r);}
+pub fn serve(listener:std::net::TcpListener,origin:String,sk:box_::SecretKey)->Result<()>{let server=Server::from_listener(listener,None).map_err(|e|anyhow::anyhow!("server: {e}"))?;log::log("rpc","listening on http://127.0.0.1 (inherited socket if reloading)");let chat=Arc::new(Chat::new());{let c=chat.clone();std::thread::spawn(move||loop{c.flush();std::thread::sleep(std::time::Duration::from_millis(200));});}let st=Arc::new(State{sk,origin,seen:Mutex::new(HashMap::new()),pow:Mutex::new(HashMap::new()),tokens:Mutex::new(HashMap::new()),rate:Mutex::new(HashMap::new()),tok_rate:Mutex::new(HashMap::new()),chat});for req in server.incoming_requests(){let s=st.clone();std::thread::spawn(move||handle(req,s));}Ok(())}
 fn handle(mut req:tiny_http::Request,st:Arc<State>){
     let ip=client_ip(&req);let url=req.url().to_string();let path=url.split('?').next().unwrap_or("").to_string();
     match req.method(){
@@ -38,6 +38,8 @@ fn handle(mut req:tiny_http::Request,st:Arc<State>){
     let tok=wire["tok"].as_str().unwrap_or("");
     let tok_ok={let t=st.tokens.lock().unwrap();match t.get(tok){Some(exp) if *exp>now_ms()=>true,_=>false}};
     if !tok_ok{let allow={let mut r=st.rate.lock().unwrap();let en=r.entry(ip.clone()).or_insert((20.0,now_ms()));let now=now_ms();en.0=(en.0+(now-en.1) as f64*0.01).min(20.0);en.1=now;if en.0>=1.0{en.0-=1.0;true}else{false}};if !allow{respond(req,429,"{}".into(),&st.origin);return;}respond(req,403,"{}".into(),&st.origin);return;}
+    { let mut tr=st.tok_rate.lock().unwrap(); let now=now_ms(); let en=tr.entry(tok.to_string()).or_insert((20.0,now)); en.0=(en.0+(now-en.1) as f64*0.01).min(20.0); en.1=now; if en.0<1.0{respond(req,429,"{}".into(),&st.origin);return;} en.0-=1.0; }
+    { let mut seen=st.seen.lock().unwrap(); let now=now_ms(); seen.retain(|_,exp| *exp>now); if seen.contains_key(n){log::log("rpc",&format!("replay ip={ip}"));respond(req,400,"{}".into(),&st.origin);return;} seen.insert(n.to_string(),now+120_000); }
     let plain=match crypto::open_wire(&st.sk,e,n,c){Ok(p)=>p,Err(_)=>{log::log("rpc",&format!("bad-mac ip={ip}"));respond(req,400,"{}".into(),&st.origin);return;}};
     let m:Value=match serde_json::from_slice(&plain){Ok(v)=>v,Err(_)=>{respond(req,400,"{}".into(),&st.origin);return;}};
     let mut reply:Value=match path.as_str(){

@@ -33,7 +33,7 @@ fn run(cfg: Config) -> Result<()> {
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });
     let shared: SharedChild = Arc::new(Mutex::new(None));
     let shutdown = Arc::new(AtomicBool::new(false));
-    let listener = match std::env::var("CCENTER_LISTEN_FD") { Ok(fd) => unsafe { <std::net::TcpListener as std::os::unix::io::FromRawFd>::from_raw_fd(fd.parse().unwrap_or(0)) }, Err(_) => std::net::TcpListener::bind(("127.0.0.1", cfg.port))? };
+    let listener = match std::env::var("CCENTER_LISTEN_FD") { Ok(fd) => unsafe { <std::net::TcpListener as std::os::unix::io::FromRawFd>::from_raw_fd(fd.parse().unwrap_or(0)) }, Err(_) => std::net::TcpListener::bind(("127.0.0.1", std::env::var("CCENTER_RPC_PORT").ok().and_then(|x| x.parse().ok()).unwrap_or(cfg.port)))? };
     let listen_fd = std::os::unix::io::AsRawFd::as_raw_fd(&listener);
     { let origin = cfg.origin();
       std::thread::spawn(move || { if let Err(e) = rpc::serve(listener, origin, sk) { log::log("fail", &format!("rpc: {e}")); } }); }
