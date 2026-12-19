@@ -1,13 +1,17 @@
-use owo_colors::{OwoColorize, Stream::Stdout};
 pub fn log(tag: &str, msg: &str) {
-    let t = match tag {
-        "rpc"    => tag.if_supports_color(Stdout, |x| x.cyan()).to_string(),
-        "tunnel" => tag.if_supports_color(Stdout, |x| x.magenta()).to_string(),
-        "github" => tag.if_supports_color(Stdout, |x| x.green()).to_string(),
-        "sys"    => tag.if_supports_color(Stdout, |x| x.bright_blue()).to_string(),
-        "ok"     => tag.if_supports_color(Stdout, |x| x.bright_green()).to_string(),
-        "fail"   => tag.if_supports_color(Stdout, |x| x.red()).to_string(),
-        _        => tag.to_string(),
-    };
-    println!("[{t}] {msg}");
+    let mut out = String::new();
+    let mut it = msg.chars().peekable();
+    while let Some(c) = it.next() {
+        if c == '\x1b' {
+            // skip ANSI escape sequence (CSI: ESC [ ... final-letter)
+            if it.peek() == Some(&'[') {
+                it.next();
+                while let Some(&n) = it.peek() { it.next(); if n.is_ascii_alphabetic() { break; } }
+            }
+            continue;
+        }
+        if c == '\r' || c == '\n' || (c.is_control() && c != '\t') { continue; }
+        out.push(c);
+    }
+    println!("[{}] {}", tag, out.trim());
 }
