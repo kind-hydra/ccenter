@@ -83,12 +83,12 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
                 c
             } else {
                 let mut c = Command::new("ssh");
-                c.args(["-R", &format!("80:localhost:{port}"), "-o", "StrictHostKeyChecking=no",
+                c.args(["-N", "-R", &format!("80:localhost:{port}"), "-o", "StrictHostKeyChecking=no",
                        "-o", "UserKnownHostsFile=/dev/null", "-o", "ServerAliveInterval=30",
                        "-o", "ExitOnForwardFailure=yes", "serveo.net"]);
                 c
             };
-            let mut child = match cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+            let mut child = match cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
             { Ok(c) => c, Err(e) => { log::log("tunnel", &format!("{backend} spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } };
             let out = child.stdout.take().unwrap();
             let err = child.stderr.take().unwrap();
