@@ -28,6 +28,7 @@ fn token() -> Result<String> {
 }
 fn run(cfg: Config) -> Result<()> {
     crypto::init();
+    log::tail_file("supervisor.log", "supervisor");
     let sk = crypto::load_secret()?;
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });
     let shared: SharedChild = Arc::new(Mutex::new(None));

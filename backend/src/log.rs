@@ -32,3 +32,26 @@ fn classify(tag: &str, msg: &str) -> Level {
     else if msg.contains("WRN") || msg.contains("retry") || msg.contains("restarting") { Level::Warn }
     else { Level::Info }
 }
+
+pub fn tail_file(path: &'static str, tag: &'static str) {
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader, Seek, SeekFrom};
+        let mut pos = 0u64;
+        loop {
+            if let Ok(f) = std::fs::File::open(path) {
+                let mut r = BufReader::new(f);
+                let _ = r.seek(SeekFrom::Start(pos));
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match r.read_line(&mut line) {
+                        Ok(0) => break,
+                        Ok(n) => { pos += n as u64; let t = line.trim(); if !t.is_empty() { log(tag, t); } }
+                        Err(_) => break,
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        }
+    });
+}
