@@ -24,8 +24,7 @@ export function envSignals() {
   s.noLangs = !navigator.languages || navigator.languages.length === 0;
   s.headlessUA = /HeadlessChrome|PhantomJS|Selenium|puppeteer|playwright/i.test(navigator.userAgent);
   try { const gl = document.createElement("canvas").getContext("webgl");
-    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
-    s.renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "";
+    s.renderer = gl.getParameter(gl.RENDERER) || "";
     s.swiftshader = /swiftshader|llvmpipe|software/i.test(s.renderer || "");
   } catch (_) { s.swiftshader = true; }
   s.cores = navigator.hardwareConcurrency || 0;
@@ -43,8 +42,7 @@ export async function fingerprint() {
     x.fillStyle = "#f60"; x.fillRect(0, 0, 100, 20); x.fillStyle = "#069"; x.fillText("ccenter_fp", 2, 15);
     parts.push(c.toDataURL()); } catch (_) {}
   try { const gl = document.createElement("canvas").getContext("webgl");
-    const d = gl.getExtension("WEBGL_debug_renderer_info");
-    parts.push(gl.getParameter(d.UNMASKED_VENDOR_WEBGL) + "|" + gl.getParameter(d.UNMASKED_RENDERER_WEBGL)); } catch (_) {}
+    parts.push(gl.getParameter(gl.VENDOR) + "|" + gl.getParameter(gl.RENDERER)); } catch (_) {}
   try { const ac = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 44100, 44100);
     const o = ac.createOscillator(); o.type = "triangle"; o.frequency.value = 10000;
     const comp = ac.createDynamicsCompressor(); o.connect(comp); comp.connect(ac.destination); o.start(0);

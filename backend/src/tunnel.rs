@@ -11,11 +11,11 @@ pub type SharedChild = Arc<Mutex<Option<Child>>>;
 pub struct Github { pub owner: String, pub repo: String, pub token: String }
 fn extract_url(s: &str) -> Option<String> {
     let rest = &s[s.find("https://")?..];
-    for dom in [".trycloudflare.com", ".serveo.net"] {
+    for dom in [".trycloudflare.com", ".serveousercontent.com"] {
         if let Some(end) = rest.find(dom) {
             let url = &rest[..end + dom.len()];
             let sub = &url[8..end];
-            if sub.is_empty() || sub.starts_with("api.") || sub.contains('/') { continue; }
+            if sub.is_empty() || sub.starts_with("api.") || sub.starts_with("console.") || sub.contains('/') { continue; }
             return Some(url.to_string());
         }
     }
