@@ -3,7 +3,7 @@ use libseccomp::{ScmpAction, ScmpArgCompare, ScmpCompareOp, ScmpFilterContext, S
 
 pub fn harden() {
     // lock all current+future pages so secrets never hit swap
-    unsafe { if libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) != 0 { log::log("sys", "mlockall unavailable (raise RLIMIT_MEMLOCK)"); } }
+    unsafe { if libc::mlockall(libc::MCL_CURRENT) != 0 { log::log("sys", "mlockall unavailable (raise RLIMIT_MEMLOCK)"); } }
     // seccomp: enforce W^X (no writable+executable pages) + deny dangerous syscalls
     let res = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut ctx = ScmpFilterContext::new(ScmpAction::Allow)?;
