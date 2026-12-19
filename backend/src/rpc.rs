@@ -40,11 +40,12 @@ fn handle(mut req:tiny_http::Request,st:Arc<State>){
     if !tok_ok{let allow={let mut r=st.rate.lock().unwrap();let en=r.entry(ip.clone()).or_insert((20.0,now_ms()));let now=now_ms();en.0=(en.0+(now-en.1) as f64*0.01).min(20.0);en.1=now;if en.0>=1.0{en.0-=1.0;true}else{false}};if !allow{respond(req,429,"{}".into(),&st.origin);return;}respond(req,403,"{}".into(),&st.origin);return;}
     let plain=match crypto::open_wire(&st.sk,e,n,c){Ok(p)=>p,Err(_)=>{log::log("rpc",&format!("bad-mac ip={ip}"));respond(req,400,"{}".into(),&st.origin);return;}};
     let m:Value=match serde_json::from_slice(&plain){Ok(v)=>v,Err(_)=>{respond(req,400,"{}".into(),&st.origin);return;}};
-    let reply:Value=match path.as_str(){
+    let mut reply:Value=match path.as_str(){
         "/register"=>match st.chat.register(m["user"].as_str().unwrap_or(""),m["token"].as_str().unwrap_or("")){Ok(())=>json!({"ok":true}),Err(e)=>json!({"ok":false,"error":e})},
         "/send"=>{let u=m["user"].as_str().unwrap_or("");if !st.chat.verify(u,m["token"].as_str().unwrap_or("")){json!({"ok":false,"error":"auth"})}else{st.chat.enqueue(u,m["text"].as_str().unwrap_or(""),m["media"].as_str().unwrap_or(""),m["kind"].as_str().unwrap_or("text"));json!({"ok":true})}},
         "/upload"=>{let u=m["user"].as_str().unwrap_or("");if !st.chat.verify(u,m["token"].as_str().unwrap_or("")){json!({"ok":false,"error":"auth"})}else{let data=B64.decode(m["data"].as_str().unwrap_or("")).unwrap_or_default();if data.len()>2_000_000{json!({"ok":false,"error":"too large"})}else{json!({"ok":true,"media":st.chat.store_media(m["mime"].as_str().unwrap_or("application/octet-stream"),data)})}}},
         _=>json!({"rid":n,"data":{"i":m["i"],"serverTs":now_ms()}}),
     };
+    reply["rid"]=json!(n);
     match crypto::seal_reply(&st.sk,e,&serde_json::to_vec(&reply).unwrap()){Ok((n2,c2))=>respond(req,200,json!({"n":n2,"c":c2}).to_string(),&st.origin),Err(_)=>respond(req,400,"{}".into(),&st.origin)}
 }

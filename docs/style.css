@@ -98,3 +98,7 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 .msg .u, .msg .t { display: inline; }
 .msg div { margin-top: 2px; }
 #setup input, #setup button { width: 100%; }
+#setup h1 { color: var(--txt, #e6edf3); }
+.chan { color: var(--acc, #58a6ff); }
+#setup .sub { color: var(--mut, #9da7b3); }
+#setup input { color: var(--txt, #e6edf3); }

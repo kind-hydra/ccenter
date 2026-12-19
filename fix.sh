@@ -3,43 +3,21 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 python3 - <<'PY'
-import re
-p="frontend/static/index.html"; s=open(p).read()
-# remove the orphaned debug sections left by the earlier regex
-s=re.sub(r'\s*<section class="metrics">.*?<pre id="log"></pre>\s*</section>', '', s, flags=re.S)
-# allow tunnel media under the strict CSP
-s=s.replace("img-src 'self' data:;", "img-src 'self' https://*.serveousercontent.com data: blob:; media-src 'self' https://*.serveousercontent.com blob:;")
-open(p,"w").write(s); print("html cleaned")
+p="backend/src/rpc.rs"; s=open(p).read()
+s=s.replace('let reply:Value=match path.as_str(){','let mut reply:Value=match path.as_str(){',1)
+s=s.replace('    match crypto::seal_reply(&st.sk,e,&serde_json::to_vec(&reply).unwrap())',
+            '    reply["rid"]=json!(n);\n    match crypto::seal_reply(&st.sk,e,&serde_json::to_vec(&reply).unwrap())',1)
+open(p,"w").write(s); print("rid added to all replies")
 PY
 
-# chat panel only visible when active
-sed -i 's#\.chat{height:min(72vh,640px);display:flex;flex-direction:column}#.chat.active{height:min(72vh,640px);display:flex;flex-direction:column}#' frontend/static/style.css
+cat >> frontend/static/style.css <<'EOF'
+#setup h1 { color: var(--txt, #e6edf3); }
+.chan { color: var(--acc, #58a6ff); }
+#setup .sub { color: var(--mut, #9da7b3); }
+#setup input { color: var(--txt, #e6edf3); }
+EOF
 
-# render via DOM nodes (Trusted-Types safe, no innerHTML)
-python3 - <<'PY'
-import re
-p="frontend/src/app.mjs"; s=open(p).read()
-new='''function render(m) {
-  const d = document.createElement("div");
-  d.className = "msg" + (m.user === me?.user ? " me" : "");
-  const u = document.createElement("span"); u.className = "u"; u.textContent = m.user;
-  const t = document.createElement("span"); t.className = "t"; t.textContent = new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  d.append(u, t);
-  if (m.text) { const x = document.createElement("div"); x.textContent = m.text; d.appendChild(x); }
-  if (m.media) {
-    const url = tunnel + "/media/" + m.media; let el;
-    if (m.kind === "image") { el = document.createElement("img"); el.src = url; el.alt = ""; }
-    else if (m.kind === "voice") { el = document.createElement("audio"); el.controls = true; el.src = url; }
-    else if (m.kind === "video") { el = document.createElement("video"); el.controls = true; el.src = url; }
-    else { el = document.createElement("a"); el.href = url; el.target = "_blank"; el.textContent = "attachment"; }
-    d.appendChild(el);
-  }
-  $("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight;
-}'''
-s2=re.sub(r'function render\(m\) \{.*?\$\("msgs"\)\.scrollTop = \$\("msgs"\)\.scrollHeight; \}', new, s, count=1, flags=re.S)
-open(p,"w").write(s2); print("render:", "ok" if s2!=s else "NO MATCH")
-PY
-
+cargo build --release --manifest-path backend/Cargo.toml
 npm run build
-git add -A && git commit -m "fix: remove orphaned debug sections, gate .chat on active, Trusted-Types-safe render" && git push
-echo "DONE — hard-refresh"
+git add -A && git commit -m "fix: rid on register/send/upload replies; brighten #chaos heading" && git push
+echo "DONE — restart npm start, hard-refresh"
