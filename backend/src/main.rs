@@ -1,4 +1,4 @@
-mod config; mod crypto; mod log; mod rpc; mod tunnel;
+mod config; mod crypto; mod log; mod rpc; mod tui; mod tunnel;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use config::Config;
@@ -33,18 +33,13 @@ fn run(cfg: Config) -> Result<()> {
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });
     let shared: SharedChild = Arc::new(Mutex::new(None));
     let shutdown = Arc::new(AtomicBool::new(false));
-    { let sh = shutdown.clone(); let ch = shared.clone();
-      ctrlc::set_handler(move || {
-          sh.store(true, SeqCst);
-          if let Some(c) = ch.lock().unwrap().as_mut() { let _ = c.kill(); }
-          log::log("sys", "shutting down");
-          std::process::exit(0);
-      })?; }
     { let origin = cfg.origin(); let port = cfg.port;
-      std::thread::spawn(move || { if let Err(e) = rpc::serve(port, origin, sk) { log::log("fail", &format!("rpc: {e}")); std::process::exit(1); } }); }
+      std::thread::spawn(move || { if let Err(e) = rpc::serve(port, origin, sk) { log::log("fail", &format!("rpc: {e}")); } }); }
     tunnel::run(cfg.port, shared.clone(), shutdown.clone(), gh, cfg.site());
-    log::log("sys", "up — Ctrl+C stops everything");
-    loop { if shutdown.load(SeqCst) { break; } std::thread::sleep(Duration::from_secs(1)); }
+    log::log("sys", "console ready — 'help' for commands, Esc/Ctrl+C to quit");
+    tui::run(shutdown.clone(), shared.clone(), cfg.port)?;
+    shutdown.store(true, SeqCst);
+    if let Some(c) = shared.lock().unwrap().as_mut() { let _ = c.kill(); }
     Ok(())
 }
 fn keygen() -> Result<()> {
