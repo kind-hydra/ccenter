@@ -1,4 +1,4 @@
-mod config; mod crypto; mod log; mod chat; mod rpc; mod tui; mod tunnel;
+mod config; mod crypto; mod log; mod chat; mod security; mod rpc; mod tui; mod tunnel;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use config::Config;
@@ -28,6 +28,7 @@ fn token() -> Result<String> {
 }
 fn run(cfg: Config) -> Result<()> {
     crypto::init();
+    security::harden();
     log::tail_file("supervisor.log", "supervisor");
     let sk = crypto::load_secret()?;
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });

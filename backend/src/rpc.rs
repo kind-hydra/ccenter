@@ -39,8 +39,8 @@ fn handle(mut req:tiny_http::Request,st:Arc<State>){
     let tok_ok={let t=st.tokens.lock().unwrap();match t.get(tok){Some(exp) if *exp>now_ms()=>true,_=>false}};
     if !tok_ok{let allow={let mut r=st.rate.lock().unwrap();let en=r.entry(ip.clone()).or_insert((20.0,now_ms()));let now=now_ms();en.0=(en.0+(now-en.1) as f64*0.01).min(20.0);en.1=now;if en.0>=1.0{en.0-=1.0;true}else{false}};if !allow{respond(req,429,"{}".into(),&st.origin);return;}respond(req,403,"{}".into(),&st.origin);return;}
     { let mut tr=st.tok_rate.lock().unwrap(); let now=now_ms(); let en=tr.entry(tok.to_string()).or_insert((20.0,now)); en.0=(en.0+(now-en.1) as f64*0.01).min(20.0); en.1=now; if en.0<1.0{respond(req,429,"{}".into(),&st.origin);return;} en.0-=1.0; }
-    { let mut seen=st.seen.lock().unwrap(); let now=now_ms(); seen.retain(|_,exp| *exp>now); if seen.contains_key(n){log::log("rpc",&format!("replay ip={ip}"));respond(req,400,"{}".into(),&st.origin);return;} seen.insert(n.to_string(),now+120_000); }
-    let plain=match crypto::open_wire(&st.sk,e,n,c){Ok(p)=>p,Err(_)=>{log::log("rpc",&format!("bad-mac ip={ip}"));respond(req,400,"{}".into(),&st.origin);return;}};
+    { let mut seen=st.seen.lock().unwrap(); let now=now_ms(); seen.retain(|_,exp| *exp>now); if seen.contains_key(n){log::log("rpc",&format!("replay ip={ip}"));respond(req,403,"{\"error\":\"security\"}".into(),&st.origin);return;} seen.insert(n.to_string(),now+120_000); }
+    let plain=match crypto::open_wire(&st.sk,e,n,c){Ok(p)=>p,Err(_)=>{log::log("rpc",&format!("bad-mac ip={ip}"));respond(req,403,"{\"error\":\"security\"}".into(),&st.origin);return;}};
     let m:Value=match serde_json::from_slice(&plain){Ok(v)=>v,Err(_)=>{respond(req,400,"{}".into(),&st.origin);return;}};
     let mut reply:Value=match path.as_str(){
         "/register"=>match st.chat.register(m["user"].as_str().unwrap_or(""),m["token"].as_str().unwrap_or("")){Ok(())=>json!({"ok":true}),Err(e)=>json!({"ok":false,"error":e})},
