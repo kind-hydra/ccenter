@@ -32,13 +32,17 @@ fn run(cfg: Config) -> Result<()> {
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });
     let shared: SharedChild = Arc::new(Mutex::new(None));
     let shutdown = Arc::new(AtomicBool::new(false));
-    { let origin = cfg.origin(); let port = cfg.port;
-      std::thread::spawn(move || { if let Err(e) = rpc::serve(port, origin, sk) { log::log("fail", &format!("rpc: {e}")); } }); }
+    let listener = match std::env::var("CCENTER_LISTEN_FD") { Ok(fd) => unsafe { <std::net::TcpListener as std::os::unix::io::FromRawFd>::from_raw_fd(fd.parse().unwrap_or(0)) }, Err(_) => std::net::TcpListener::bind(("127.0.0.1", cfg.port))? };
+    let listen_fd = std::os::unix::io::AsRawFd::as_raw_fd(&listener);
+    let listener = match std::env::var("CCENTER_LISTEN_FD") { Ok(fd) => unsafe { <std::net::TcpListener as std::os::unix::io::FromRawFd>::from_raw_fd(fd.parse().unwrap_or(0)) }, Err(_) => std::net::TcpListener::bind(("127.0.0.1", cfg.port))? };
+    let listen_fd = std::os::unix::io::AsRawFd::as_raw_fd(&listener);
+    { let origin = cfg.origin();
+      std::thread::spawn(move || { if let Err(e) = rpc::serve(listener, origin, sk) { log::log("fail", &format!("rpc: {e}")); } }); }
     tunnel::run(cfg.port, shared.clone(), shutdown.clone(), gh, cfg.site());
     log::log("sys", "console ready — 'help' for commands, Esc/Ctrl+C to quit");
-    tui::run(shutdown.clone(), shared.clone(), cfg.port)?;
+    tui::run(shutdown.clone(), shared.clone(), cfg.port, listen_fd)?;
     shutdown.store(true, SeqCst);
-    if let Some(c) = shared.lock().unwrap().as_mut() { let _ = c.kill(); }
+    if let Some(pid) = *shared.lock().unwrap() { unsafe { libc::kill(pid as i32, libc::SIGTERM); } }
     Ok(())
 }
 fn keygen() -> Result<()> {

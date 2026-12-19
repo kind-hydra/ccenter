@@ -5,7 +5,7 @@ use ratatui::{backend::CrosstermBackend, layout::{Constraint, Direction, Layout}
 use std::io;
 use std::sync::{atomic::{AtomicBool, Ordering::SeqCst}, Arc};
 use std::time::Duration;
-pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16) -> Result<()> {
+pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd: i32) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
@@ -57,7 +57,7 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16) -> Result<
                         KeyCode::PageDown => back = back.saturating_sub(10),
                         KeyCode::Home => back = u16::MAX,
                         KeyCode::End => back = 0,
-                        KeyCode::Enter => { if command(&input, &shared, port) { break Ok(()); } input.clear(); }
+                        KeyCode::Enter => { if command(&input, &shared, port, listen_fd) { break Ok(()); } input.clear(); }
                         KeyCode::Backspace => { input.pop(); }
                         KeyCode::Char(c) => input.push(c),
                         KeyCode::Esc => break Ok(()),
@@ -74,14 +74,31 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16) -> Result<
     execute!(term.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
     res
 }
-fn command(cmd: &str, shared: &SharedChild, port: u16) -> bool {
+fn command(cmd: &str, shared: &SharedChild, port: u16, listen_fd: i32) -> bool {
     match cmd.trim() {
         "" => {}
-        "help" => log::log("sys", "commands: help | url | status | clear | restart | quit"),
+        "help" => log::log("sys", "commands: help | url | status | clear | restart | reload | quit"),
         "url" => log::log("sys", &format!("tunnel: {}", std::fs::read_to_string("tunnel.txt").unwrap_or_default().trim())),
         "status" => log::log("sys", &format!("backend={} port={} logs={}", std::env::var("TUNNEL").unwrap_or_else(|_| "se".into()), port, log::snapshot().len())),
         "clear" => log::clear(),
-        "restart" => { if let Some(c) = shared.lock().unwrap().as_mut() { let _ = c.kill(); } log::log("tunnel", "restarting…"); }
+        "restart" => { if let Some(pid) = *shared.lock().unwrap() { unsafe { libc::kill(pid as i32, libc::SIGTERM); } } log::log("tunnel", "restarting…"); }
+        "reload" => {
+            log::log("sys", "rebuilding…");
+            let out = std::process::Command::new("cargo").args(["build", "--release", "--manifest-path", "backend/Cargo.toml"]).output();
+            match out { Ok(o) if o.status.success() => {}, Ok(o) => { log::log("fail", &format!("build failed: {}", String::from_utf8_lossy(&o.stderr).chars().take(300).collect::<String>())); return false; } Err(e) => { log::log("fail", &format!("cargo: {e}")); return false; } }
+            unsafe { libc::fcntl(listen_fd, libc::F_SETFD, 0); }
+            let exe = std::env::current_exe().unwrap();
+            let pid = *shared.lock().unwrap();
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("run").env("CCENTER_LISTEN_FD", listen_fd.to_string());
+            if let Some(p) = pid { cmd.env("CCENTER_SSH_PID", p.to_string()); }
+            let _ = disable_raw_mode();
+            let _ = execute!(std::io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+            use std::os::unix::process::CommandExt;
+            let e = cmd.exec();
+            log::log("fail", &format!("exec failed: {e}"));
+            return false;
+        }
         "quit" | "exit" => return true,
         c => log::log("sys", &format!("unknown command: {c} (try 'help')")),
     }

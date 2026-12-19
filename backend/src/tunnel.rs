@@ -2,12 +2,12 @@ use crate::log;
 use anyhow::{anyhow, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::io::{BufRead, BufReader, Seek};
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-pub type SharedChild = Arc<Mutex<Option<Child>>>;
+pub type SharedChild = Arc<Mutex<Option<u32>>>;
 pub struct Github { pub owner: String, pub repo: String, pub token: String }
 fn extract_url(s: &str) -> Option<String> {
     let rest = &s[s.find("https://")?..];
@@ -72,33 +72,42 @@ fn line(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &Atomi
 }
 pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Github>, site: String) {
     let backend = std::env::var("TUNNEL").unwrap_or_else(|_| "se".into());
+    let inherited: Option<u32> = std::env::var("CCENTER_SSH_PID").ok().and_then(|p| p.parse().ok());
     log::log("tunnel", &format!("backend: {backend}"));
+    { let (g, s, sh) = (gh.clone(), site.clone(), shutdown.clone());
+      let published = Arc::new(AtomicBool::new(false)); let opened = Arc::new(AtomicBool::new(false));
+      std::thread::spawn(move || {
+          let mut pos = 0u64;
+          while !sh.load(SeqCst) {
+              if let Ok(f) = std::fs::File::open("tunnel.log") {
+                  let mut r = BufReader::new(f); let _ = r.seek(std::io::SeekFrom::Start(pos));
+                  let mut l = String::new();
+                  loop { l.clear(); match r.read_line(&mut l) { Ok(0) => break, Ok(n) => { pos += n as u64; line(&l, &g, &s, &published, &opened); } Err(_) => break } }
+              }
+              std::thread::sleep(Duration::from_millis(300));
+          }
+      }); }
     std::thread::spawn(move || {
-        let opened = Arc::new(AtomicBool::new(false));
+        let mut use_inherited = inherited;
         while !shutdown.load(SeqCst) {
-            let mut cmd = if backend == "cf" {
-                let mut c = Command::new("cloudflared");
-                c.args(["tunnel", "--url", &format!("http://127.0.0.1:{port}"),
-                       "--no-autoupdate", "--edge-ip-version", "4", "--ha-connections", "1", "--protocol", "auto"]);
-                c
+            let pid = if let Some(p) = use_inherited.take() {
+                *shared.lock().unwrap() = Some(p); log::log("tunnel", "adopted existing tunnel"); p
             } else {
-                let mut c = Command::new("ssh");
-                c.args(["-i", &format!("{}/.ssh/serveo_ccenter", std::env::var("HOME").unwrap_or_default()), "-n", "-R", &format!("{}:80:localhost:{port}", std::env::var("SERVEO_NAME").unwrap_or_else(|_| "ccenter".into())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "ServerAliveInterval=15", "-o", "ExitOnForwardFailure=yes", "serveo.net"]);
-                c
+                let logf = match std::fs::OpenOptions::new().create(true).append(true).open("tunnel.log") { Ok(f) => f, Err(e) => { log::log("tunnel", &format!("log: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } };
+                let mut cmd = if backend == "cf" {
+                    let mut c = Command::new("cloudflared");
+                    c.args(["tunnel", "--url", &format!("http://127.0.0.1:{port}"), "--no-autoupdate", "--edge-ip-version", "4", "--ha-connections", "1", "--protocol", "auto"]); c
+                } else {
+                    let mut c = Command::new("ssh");
+                    c.args(["-i", &format!("{}/.ssh/serveo_ccenter", std::env::var("HOME").unwrap_or_default()), "-n", "-R", &format!("{}:80:localhost:{port}", std::env::var("SERVEO_NAME").unwrap_or_else(|_| "ccenter".into())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "ServerAliveInterval=15", "-o", "ExitOnForwardFailure=yes", "serveo.net"]); c
+                };
+                cmd.stdin(Stdio::null()).stdout(Stdio::from(logf.try_clone().unwrap())).stderr(Stdio::from(logf));
+                match cmd.spawn() { Ok(c) => { let p = c.id(); std::mem::forget(c); *shared.lock().unwrap() = Some(p); p } Err(e) => { log::log("tunnel", &format!("spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } }
             };
-            let mut child = match cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
-            { Ok(c) => c, Err(e) => { log::log("tunnel", &format!("{backend} spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } };
-            let out = child.stdout.take().unwrap();
-            let err = child.stderr.take().unwrap();
-            *shared.lock().unwrap() = Some(child);
-            let published = Arc::new(AtomicBool::new(false));
-            let (g2, s2, p2, o2) = (gh.clone(), site.clone(), published.clone(), opened.clone());
-            std::thread::spawn(move || { for l in BufReader::new(out).lines().flatten() { line(&l, &g2, &s2, &p2, &o2); } });
-            for l in BufReader::new(err).lines().flatten() { line(&l, &gh, &site, &published, &opened); }
-            { let mut g = shared.lock().unwrap(); if let Some(c) = g.as_mut() { let _ = c.wait(); } *g = None; }
+            unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), 0); }
+            *shared.lock().unwrap() = None;
             if shutdown.load(SeqCst) { break; }
-            log::log("tunnel", &format!("{backend} exited — restarting in 3s"));
-            std::thread::sleep(Duration::from_secs(3));
+            log::log("tunnel", "exited — restarting in 3s"); std::thread::sleep(Duration::from_secs(3));
         }
     });
 }
