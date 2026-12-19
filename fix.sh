@@ -1,25 +1,19 @@
-#!/usr/bin/env bash
-set -euo pipefail
-cd "$(dirname "$0")"
+cd ~/ccenter
+echo "=== tunnel.log tail (the real SSH error) ==="; tail -15 tunnel.log
+echo "=== serveo_known_hosts ==="; cat serveo_known_hosts; ssh-keygen -lf serveo_known_hosts 2>/dev/null
 
+# show ALL tunnel lines (so SSH errors reach the console)
 python3 - <<'PY'
 p="backend/src/tunnel.rs"; s=open(p).read()
-s=s.replace('let mut pos = 0u64;',
-            'let mut pos = std::fs::metadata("tunnel.log").map(|m| m.len()).unwrap_or(0);',1)
-s=s.replace('unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), 0); }',
-            'let mut wstatus: i32 = 0; unsafe { libc::waitpid(pid as i32, &mut wstatus, 0); } let xcode = if libc::WIFEXITED(wstatus) { libc::WEXITSTATUS(wstatus) } else { -1 };',1)
-s=s.replace('log::log("tunnel", "exited — restarting in 3s");',
-            'log::log("tunnel", &format!("exited code={xcode} — restarting in 3s"));',1)
-open(p,"w").write(s); print("tail-at-end + exit-code logging")
-
-p="supervise.sh"; s=open(p).read()
-if 'pkill -f "ssh.*serveo"' not in s:
-    s=s.replace('while true; do','pkill -f "ssh.*serveo" 2>/dev/null || true\nwhile true; do',1)
-open(p,"w").write(s); print("stale-ssh cleanup added")
+s=s.replace('if ["trycloudflare", "serveo", "Forwarding", "ERR", "WRN", "Registered", "Connected"].iter().any(|k| l.contains(k)) { log::log("tunnel", l); }',
+            'if !l.trim().is_empty() { log::log("tunnel", l); }',1)
+open(p,"w").write(s); print("tunnel logging broadened")
 PY
 
-echo "--- host-key pinning check ---"
-grep -n "StrictHostKeyChecking\|UserKnownHostsFile" backend/src/tunnel.rs
+# make sure the pinned key file is actually populated
+if [ ! -s serveo_known_hosts ]; then ssh-keyscan -t ed25519 serveo.net > serveo_known_hosts 2>/dev/null || true; fi
+if [ ! -s serveo_known_hosts ]; then ssh-keygen -F serveo.net 2>/dev/null | grep -v '^#' > serveo_known_hosts || true; fi
+ssh-keygen -lf serveo_known_hosts 2>/dev/null || echo "known_hosts STILL EMPTY"
+
 cargo build --release --manifest-path backend/Cargo.toml
-git add -A && git commit -m "tunnel: tail at end (no re-read dupes), log ssh exit code, supervisor clears stale ssh" && git push
-echo DONE
+git add -A && git commit -m "tunnel: log all lines; ensure serveo_known_hosts populated" && git push

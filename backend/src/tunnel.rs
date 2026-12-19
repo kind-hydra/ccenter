@@ -57,7 +57,7 @@ impl Github {
     }
 }
 fn line(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &AtomicBool) {
-    if ["trycloudflare", "serveo", "Forwarding", "ERR", "WRN", "Registered", "Connected"].iter().any(|k| l.contains(k)) { log::log("tunnel", l); }
+    if !l.trim().is_empty() { log::log("tunnel", l); }
     if let Some(url) = extract_url(l) {
         if !published.swap(true, SeqCst) {
             match gh.publish(&url) {
