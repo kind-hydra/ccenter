@@ -87,3 +87,14 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 .chatfoot{display:flex;gap:6px;padding:10px 14px;border-top:1px solid var(--line,#232a33)}
 .chatfoot input{flex:1;margin:0;background:var(--bg,#0e1116);border:1px solid var(--line,#232a33);color:var(--txt,#e6edf3);border-radius:8px;padding:10px}
 .chatfoot button{padding:9px 12px}#attach,#mic{background:var(--line,#232a33);border:0;border-radius:8px;cursor:pointer}#mic.rec{background:#f85149}
+/* chat/setup: override crossfade absolute, use flow + display visibility */
+#setup.view, #app.view { position: static !important; opacity: 1 !important; transform: none !important; }
+#setup.view:not(.active), #app.view:not(.active) { display: none !important; }
+#setup.view.active { display: flex !important; flex-direction: column; gap: 10px; padding: 24px; }
+#app.view.active { display: flex !important; flex-direction: column; height: min(72vh, 620px); }
+#app .chathead, #app .chatfoot, #app .pending { flex: 0 0 auto; }
+#msgs { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.msg { display: block; word-break: break-word; overflow-wrap: anywhere; }
+.msg .u, .msg .t { display: inline; }
+.msg div { margin-top: 2px; }
+#setup input, #setup button { width: 100%; }
