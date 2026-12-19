@@ -63,7 +63,7 @@ fn line(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &Atomi
             match gh.publish(&url) {
                 Ok(_) => if !opened.swap(true, SeqCst) {
                     log::log("sys", &format!("site → {site}"));
-                    let _ = Command::new("xdg-open").arg(site).spawn();
+                    match Command::new("xdg-open").arg(site).spawn() { Ok(_) => log::log("sys", "opened browser tab"), Err(e) => log::log("fail", &format!("auto-open failed: {e} — open the site manually")) }
                 },
                 Err(e) => { log::log("github", &format!("publish failed: {e}")); published.store(false, SeqCst); }
             }
