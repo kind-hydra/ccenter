@@ -1,41 +1,23 @@
 cd ~/ccenter
+python3 - <<'PY'
+p="frontend/static/index.html"; s=open(p).read()
+clip='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>'
+mic='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>'
+s=s.replace('<button id="attach" title="attach">📎</button>', '<button id="attach" title="attach" aria-label="attach">'+clip+'</button>')
+s=s.replace('<button id="mic" title="voice">🎤</button>', '<button id="mic" title="voice" aria-label="voice">'+mic+'</button>')
+open(p,"w").write(s); print("icons swapped")
+PY
+
 cat >> frontend/static/style.css <<'EOF'
-/* ===== chat normalization: type, contrast, alignment ===== */
-#setup.view.active, #app.view.active {
-  width: 100%; max-width: 480px; margin: 0 auto; box-sizing: border-box;
-  background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 14px;
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-#setup.view.active { display: flex !important; flex-direction: column; gap: 12px; padding: 24px; }
-#app.view.active { display: flex !important; flex-direction: column; height: min(72vh, 620px); padding: 0; overflow: hidden; }
-#setup h1 { color: #e6edf3; font-size: 22px; font-weight: 700; line-height: 1.2; margin: 0; }
-#setup .sub { color: #9da7b3; font-size: 13px; line-height: 1.5; margin: 0; }
-#setup input { width: 100%; box-sizing: border-box; background: #161b22; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; padding: 11px 12px; font-size: 14px; line-height: 1.4; }
-#setup input::placeholder, #app .chatfoot input::placeholder { color: #6e7681; }
-#setup .primary, #app .primary { background: #1f6feb; color: #fff; border: 0; border-radius: 8px; padding: 11px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
-#setup .err { color: #f85149; font-size: 13px; min-height: 18px; margin: 0; }
-#app .chathead { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #30363d; background: #161b22; }
-#app .chan { color: #58a6ff; font-weight: 700; font-size: 15px; }
-#app .who { color: #9da7b3; font-size: 13px; flex: 1; }
-#app .link { background: none; border: 0; color: #9da7b3; font-size: 13px; cursor: pointer; padding: 4px 6px; }
-#msgs { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; background: #0d1117; }
-.msg { max-width: 78%; padding: 8px 12px; border-radius: 12px; background: #161b22; border: 1px solid #30363d; color: #e6edf3; align-self: flex-start; font-size: 14px; line-height: 1.45; word-break: break-word; overflow-wrap: anywhere; }
-.msg.me { align-self: flex-end; background: #1f6feb; border-color: #1f6feb; color: #fff; }
-.msg .u { font-size: 11px; font-weight: 600; color: #58a6ff; }
-.msg.me .u { color: #dbeafe; }
-.msg .t { font-size: 10px; color: #8b949e; margin-left: 6px; }
-.msg.me .t { color: #dbeafe; }
-.msg div { margin-top: 3px; }
-.msg img, .msg video { max-width: 220px; border-radius: 8px; margin-top: 6px; display: block; }
-.msg audio { max-width: 220px; margin-top: 6px; display: block; }
-.msg a { color: #58a6ff; } .msg.me a { color: #dbeafe; }
-#app .pending { padding: 4px 16px; color: #8b949e; font-size: 12px; min-height: 20px; background: #0d1117; }
-#app .chatfoot { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid #30363d; background: #161b22; }
-#app .chatfoot input { flex: 1; min-width: 0; box-sizing: border-box; background: #0d1117; color: #e6edf3; border: 1px solid #30363d; border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.4; }
-#app .chatfoot button { padding: 10px 14px; font-size: 14px; }
-#attach, #mic { background: #21262d; border: 1px solid #30363d; border-radius: 8px; color: #e6edf3; cursor: pointer; }
-#mic.rec { background: #f85149; border-color: #f85149; }
+/* compact bubbles + larger name/time + icon buttons */
+#msgs { gap: 6px; }
+.msg { padding: 5px 10px; line-height: 1.35; }
+.msg .u { font-size: 13px; }
+.msg .t { font-size: 12px; }
+.msg div { margin-top: 1px; }
+#attach, #mic { display: inline-flex; align-items: center; justify-content: center; padding: 9px 11px; }
+#attach svg, #mic svg { display: block; }
 EOF
 npm run build
-git add -A && git commit -m "chat: normalize type scale, explicit light-on-dark contrast, snap/align cards" && git push
+git add -A && git commit -m "chat: SVG icons (no emoji), compact bubbles, larger name/time" && git push
 echo "DONE — hard-refresh"

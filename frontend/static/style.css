@@ -137,3 +137,11 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 #app .chatfoot button { padding: 10px 14px; font-size: 14px; }
 #attach, #mic { background: #21262d; border: 1px solid #30363d; border-radius: 8px; color: #e6edf3; cursor: pointer; }
 #mic.rec { background: #f85149; border-color: #f85149; }
+/* compact bubbles + larger name/time + icon buttons */
+#msgs { gap: 6px; }
+.msg { padding: 5px 10px; line-height: 1.35; }
+.msg .u { font-size: 13px; }
+.msg .t { font-size: 12px; }
+.msg div { margin-top: 1px; }
+#attach, #mic { display: inline-flex; align-items: center; justify-content: center; padding: 9px 11px; }
+#attach svg, #mic svg { display: block; }
