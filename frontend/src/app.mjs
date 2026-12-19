@@ -36,15 +36,15 @@ async function refreshTunnel() {
 async function rpc(payload) {
   const wire = seal(sess, payload);
   const t0 = performance.now();
-  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ ...wire, tok }) });
+  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain", "serveo-skip-browser-warning": "true" }, body: JSON.stringify({ ...wire, tok }) });
   if (!res.ok) throw new Error("HTTP " + res.status);
   return { ms: performance.now() - t0, msg: open(sess, await res.json(), wire.n) };
 }
 /* the proven loop: re-fetch URL + verify, retry until it connects */
 async function getTok() {
-  const c = await (await fetch(tunnel + "/challenge")).json();
+  const c = await (await fetch(tunnel + "/challenge", { headers: { "serveo-skip-browser-warning": "true" } })).json();
   const sol = await solvePow(c.challenge, c.difficulty);
-  const r = await (await fetch(tunnel + "/pow", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(sol) })).json();
+  const r = await (await fetch(tunnel + "/pow", { method: "POST", headers: { "Content-Type": "text/plain", "serveo-skip-browser-warning": "true" }, body: JSON.stringify(sol) })).json();
   tok = r.token;
 }
 async function connect() {
@@ -97,14 +97,14 @@ async function run() {
 async function tamper() {
   const wire = seal(sess, { path: "/echo", i: -1, pad: "x" });
   const bad = wire.c.slice(0, -2) + (wire.c.slice(-2, -1) === "A" ? "B" : "A") + wire.c.slice(-1);
-  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ e: wire.e, n: wire.n, c: bad }) });
+  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain", "serveo-skip-browser-warning": "true" }, body: JSON.stringify({ e: wire.e, n: wire.n, c: bad }) });
   $("secresult").textContent = res.status === 400 ? "tamper: rejected ✓" : "tamper: UNEXPECTED " + res.status;
 }
 async function replay() {
   const wire = seal(sess, { path: "/echo", i: -2, pad: "x" });
   const body = JSON.stringify(wire);
-  const a = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
-  const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+  const a = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain", "serveo-skip-browser-warning": "true" }, body });
+  const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain", "serveo-skip-browser-warning": "true" }, body });
   $("secresult").textContent = a.ok && b.status === 400 ? "replay: rejected ✓" : "replay: UNEXPECTED " + a.status + "/" + b.status;
 }
 async function boot() {

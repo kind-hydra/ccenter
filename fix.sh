@@ -2,24 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# add serveousercontent.com only if missing (robust, idempotent)
-grep -q 'serveousercontent' frontend/static/index.html || \
-  sed -i 's#https://\*.trycloudflare.com#https://*.trycloudflare.com https://*.serveousercontent.com#' frontend/static/index.html
-
-# WebGL: strip the deprecated debug extension, use plain RENDERER/VENDOR
+# frontend: add the bypass header to every tunnel request
 python3 - <<'PY'
-import re
-p="frontend/src/guard.mjs"; s=open(p).read()
-s=re.sub(r'const dbg = gl\.getExtension\("WEBGL_debug_renderer_info"\);\s*\n\s*s\.renderer = dbg \? gl\.getParameter\(dbg\.UNMASKED_RENDERER_WEBGL\) : "";',
-         's.renderer = gl.getParameter(gl.RENDERER) || "";', s)
-s=re.sub(r'const d = gl\.getExtension\("WEBGL_debug_renderer_info"\);\s*\n\s*parts\.push\(gl\.getParameter\(d\.UNMASKED_VENDOR_WEBGL\) \+ "\|" \+ gl\.getParameter\(d\.UNMASKED_RENDERER_WEBGL\)\);',
-         'parts.push(gl.getParameter(gl.VENDOR) + "|" + gl.getParameter(gl.RENDERER));', s)
-open(p,"w").write(s)
-print("debug-ext remaining:", s.count("WEBGL_debug_renderer_info"))
+p="frontend/src/app.mjs"; s=open(p).read()
+s=s.replace('"Content-Type": "text/plain"',
+            '"Content-Type": "text/plain", "serveo-skip-browser-warning": "true"')
+s=s.replace('fetch(tunnel + "/challenge")',
+            'fetch(tunnel + "/challenge", { headers: { "serveo-skip-browser-warning": "true" } })')
+open(p,"w").write(s); print("frontend headers added")
 PY
 
-npm run build
-git add -A && git commit -m "ensure CSP serveousercontent + WebGL RENDERER applied" && git push
+# backend: allow the header in the CORS preflight
+sed -i 's#b"Access-Control-Allow-Headers",b"Content-Type"#b"Access-Control-Allow-Headers",b"Content-Type, serveo-skip-browser-warning"#' backend/src/rpc.rs
 
-echo "--- live CSP right now (Pages may lag ~1min) ---"
-curl -s https://kind-hydra.github.io/ccenter/ | grep -o "connect-src[^;\"]*"
+cargo build --release --manifest-path backend/Cargo.toml
+npm run build
+git add -A && git commit -m "serveo: skip-browser-warning header + CORS preflight allow" && git push
+echo "DONE — restart npm start, hard-refresh"

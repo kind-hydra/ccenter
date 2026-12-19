@@ -18,7 +18,7 @@ pub fn serve(port:u16,origin:String,sk:box_::SecretKey)->Result<()>{let server=S
 fn handle(mut req:tiny_http::Request,st:Arc<State>){
     let ip=client_ip(&req);let ja3=header(&req,"X-JA3-Hash");
     match req.method(){
-        Method::Options=>{let r=Response::empty(204).with_header(hdr(b"Access-Control-Allow-Origin",st.origin.as_bytes())).with_header(hdr(b"Access-Control-Allow-Methods",b"GET, POST, OPTIONS")).with_header(hdr(b"Access-Control-Allow-Headers",b"Content-Type"));let _=req.respond(r);return;}
+        Method::Options=>{let r=Response::empty(204).with_header(hdr(b"Access-Control-Allow-Origin",st.origin.as_bytes())).with_header(hdr(b"Access-Control-Allow-Methods",b"GET, POST, OPTIONS")).with_header(hdr(b"Access-Control-Allow-Headers",b"Content-Type, serveo-skip-browser-warning"));let _=req.respond(r);return;}
         Method::Get if req.url()=="/health"=>{respond(req,200,"{\"ok\":true}".into(),&st.origin);return;}
         Method::Get if req.url()=="/pubkey"=>{let pk=st.sk.public_key();respond(req,200,json!({"pub":B64.encode(pk.as_ref())}).to_string(),&st.origin);return;}
         Method::Get if req.url()=="/challenge"=>{let ch=crypto::rand_hex16();st.pow.lock().unwrap().insert(ch.clone(),(now_ms(),18));respond(req,200,json!({"challenge":ch,"difficulty":18}).to_string(),&st.origin);return;}
