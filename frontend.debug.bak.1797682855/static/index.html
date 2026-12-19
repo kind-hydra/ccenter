@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
+               connect-src 'self' https://cdn.jsdelivr.net https://raw.githubusercontent.com https://*.trycloudflare.com https://*.serveousercontent.com;
+               img-src 'self' data:; base-uri 'none'; form-action 'none';
+               upgrade-insecure-requests; require-trusted-types-for 'script'">
+<title>ccenter</title>
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true">
+  <div class="geo ring r1"></div><div class="geo ring r2"></div><div class="geo ring r3"></div><div class="geo ring r4"></div>
+  <div class="geo line l1"></div><div class="geo line l2"></div><div class="geo line l3"></div>
+  <div class="geo pt d1"></div><div class="geo pt d2"></div><div class="geo pt d3"></div><div class="geo pt d4"></div><div class="geo pt d5"></div>
+</div>
+<div class="wrap">
+  <section id="loader" class="view active">
+    <div class="card">
+      <div class="spinner"></div>
+      <h2 id="stage-title">Starting</h2>
+      <p id="stage-detail" class="detail">Preparing secure channel…</p>
+      <div class="progress"><div id="bar"></div></div>
+      <span id="pct" class="pct">0%</span>
+      <div id="trust" hidden>
+        <p class="q">Do you trust this public key?</p>
+        <code id="fp" class="fp"></code>
+        <code id="pubkey" class="pub"></code>
+        <button id="trustbtn" class="primary">Trust &amp; continue</button>
+      </div>
+    </div>
+  </section>
+  <section id="app" class="view">
+    <header>
+      <h1>ccenter</h1>
+      <div class="status"><span id="dot" class="dot"></span><code id="tunnel"></code></div>
+    </header>
+    <section class="controls">
+      <label>requests<input id="n" type="number" value="200" min="1"></label>
+      <label>concurrency<input id="c" type="number" value="8" min="1"></label>
+      <label>bytes<input id="size" type="number" value="1024" min="0"></label>
+      <button id="start" class="primary">run</button>
+    </section>
+    <section class="metrics">
+      <div><span id="ok">0</span><small>ok</small></div>
+      <div><span id="fail">0</span><small>fail</small></div>
+      <div><span id="rps">–</span><small>rps</small></div>
+      <div><span id="p50">–</span><small>p50 ms</small></div>
+      <div><span id="p95">–</span><small>p95 ms</small></div>
+      <div><span id="max">–</span><small>max ms</small></div>
+    </section>
+    <section class="tests">
+      <button id="tamper">tamper</button>
+      <button id="replay">replay</button>
+      <span id="secresult"></span>
+    </section>
+    <pre id="log"></pre>
+  </section>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

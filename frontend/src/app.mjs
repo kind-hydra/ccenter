@@ -1,109 +1,82 @@
 import { init, newSession, seal, open } from "./secure.mjs";
-import { solvePow, assess } from "./guard.obf.mjs";
-import { OWNER, REPO, RAW_URL, STABLE_URL } from "./config.mjs";
+import { solvePow } from "./guard.obf.mjs";
+import { STABLE_URL } from "./config.mjs";
 const $ = id => document.getElementById(id);
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-const setError = on => document.body.classList.toggle("err", on);
-let sess, tunnel = "", tok = "";
-
-const bg = document.querySelector(".bg");
-const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let pr = 0;
-const queue = (x, y) => { if (pr || reduce) return; pr = requestAnimationFrame(() => { bg.style.setProperty("--mx", x); bg.style.setProperty("--my", y); pr = 0; }); };
-addEventListener("mousemove", e => queue((e.clientX / innerWidth - .5) * 2, (e.clientY / innerHeight - .5) * 2), { passive: true });
-addEventListener("touchmove", e => { const t = e.touches[0]; if (t) queue((t.clientX / innerWidth - .5) * 2, (t.clientY / innerHeight - .5) * 2); }, { passive: true });
-
-const wrap = document.querySelector(".wrap");
-const sizeWrap = () => { const a = document.querySelector(".view.active"); if (a) wrap.style.height = a.offsetHeight + "px"; };
-new ResizeObserver(sizeWrap).observe($("loader"));
-new ResizeObserver(sizeWrap).observe($("app"));
-addEventListener("resize", sizeWrap, { passive: true });
-sizeWrap();
-
-const log = s => { const el = $("log"); el.textContent += s + "\n"; el.scrollTop = el.scrollHeight; };
-const stage = (t, d) => { $("stage-title").textContent = t; $("stage-detail").textContent = d; };
-const setBar = p => { $("bar").style.width = p + "%"; $("pct").textContent = Math.round(p) + "%"; };
-
-const SOURCES = [
-  { u: `https://raw.githubusercontent.com/${OWNER}/${REPO}/state/tunnel.txt`, h: {} },
-  { u: RAW_URL, h: {} },
-];
-async function refreshTunnel() { tunnel = STABLE_URL; }
-async function getTok(first) {
-  if (first) { stage("Connecting", "Solving challenge"); setBar(55); }
-  const c = await (await fetch(tunnel + "/challenge")).json();   // simple GET, no preflight
-  const sol = await solvePow(c.challenge, c.difficulty, n => {
-    setBar(55 + Math.min(20, n / (2 ** c.difficulty) * 20));
-    if (first) stage("Connecting", "Solving challenge… " + (n / 1000).toFixed(0) + "k hashes");
-  });
-  const r = await (await fetch(tunnel + "/pow", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(sol) })).json();
-  tok = r.token;
-}
-async function rpc(payload) {
-  const wire = seal(sess, payload);
-  const t0 = performance.now();
-  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ ...wire, tok }) });
+const tunnel = STABLE_URL;
+let sess, tok = "", me = null, lastId = 0;
+const b64 = buf => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000)); return btoa(s); };
+async function rpc(path, payload) {
+  const wire = seal(sess, { path, ...payload });
+  const res = await fetch(tunnel + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ ...wire, tok }) });
   if (!res.ok) throw new Error("HTTP " + res.status);
-  return { ms: performance.now() - t0, msg: open(sess, await res.json(), wire.n) };
+  return open(sess, await res.json(), wire.n);
 }
-async function connect() {
-  let n = 0;
-  for (;;) {
-    try {
-      if (n === 0) { stage("Connecting", "Fetching tunnel"); setBar(30); }
-      await refreshTunnel();
-      await getTok(n === 0);
-      if (n === 0) { stage("Connecting", "Verifying"); setBar(70); }
-      await rpc({ path: "/echo", i: 0, pad: "x" });
-      setBar(100); setError(false); return;
-    } catch (e) { n++; setError(true); log("connect: " + e.message); stage("Connecting", `${e.message} · retry ${n}`); await sleep(2000); }
-  }
+async function getTok() {
+  const c = await (await fetch(tunnel + "/challenge")).json();
+  const sol = await solvePow(c.challenge, c.difficulty);
+  tok = (await (await fetch(tunnel + "/pow", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(sol) })).json()).token;
 }
-const pctile = (s, p) => s[Math.min(s.length - 1, Math.floor(p * s.length))] || 0;
-async function run() {
-  const N = +$("n").value, C = +$("c").value, size = +$("size").value;
-  $("start").disabled = true;
-  const lat = []; let ok = 0, fail = 0, next = 0; const t0 = performance.now();
-  async function worker() {
-    for (;;) {
-      const i = next++; if (i >= N) return;
-      try { const r = await rpc({ path: "/echo", i, pad: "x".repeat(size) }); if (r.msg.data.i !== i) throw new Error("echo mismatch"); lat.push(r.ms); ok++; }
-      catch (e) { fail++; setError(true); log("fail: " + e.message); $("dot").className = "dot down"; try { await refreshTunnel(); } catch (_) {} }
-      $("ok").textContent = ok; $("fail").textContent = fail;
-    }
-  }
-  await Promise.all(Array.from({ length: C }, worker));
-  const secs = (performance.now() - t0) / 1000; lat.sort((a, b) => a - b);
-  $("rps").textContent = (ok / secs).toFixed(1); $("p50").textContent = pctile(lat, .5).toFixed(1);
-  $("p95").textContent = pctile(lat, .95).toFixed(1); $("max").textContent = (lat[lat.length - 1] || 0).toFixed(1);
-  $("dot").className = fail ? "dot down" : "dot up"; setError(fail > 0);
-  log(`done: ${ok} ok / ${fail} fail in ${secs.toFixed(2)}s`); $("start").disabled = false;
+function load() { const s = localStorage.getItem("chaos_acct") || sessionStorage.getItem("chaos_acct"); if (s) { me = JSON.parse(s); return true; } return false; }
+async function create() {
+  const u = $("username").value.trim(); if (!u) return;
+  $("create").disabled = true; $("setuperr").textContent = "";
+  try {
+    const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, "0")).join("");
+    const r = await rpc("/register", { user: u, token });
+    if (!r.ok) throw new Error(r.error || "register failed");
+    me = { user: u, token };
+    const save = confirm("Save your identity to persistent storage?\n\nYour token IS your account — lose it and it is gone forever (no recovery).\n\nOK = save in this browser (survives cookie clearing).\nCancel = this session only.");
+    (save ? localStorage : sessionStorage).setItem("chaos_acct", JSON.stringify(me));
+    enter();
+  } catch (e) { $("setuperr").textContent = e.message; $("create").disabled = false; }
 }
-async function tamper() {
-  const wire = seal(sess, { path: "/echo", i: -1, pad: "x" });
-  const bad = wire.c.slice(0, -2) + (wire.c.slice(-2, -1) === "A" ? "B" : "A") + wire.c.slice(-1);
-  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ e: wire.e, n: wire.n, c: bad, tok }) });
-  $("secresult").textContent = res.status === 400 ? "tamper: rejected ✓" : "tamper: UNEXPECTED " + res.status;
+function esc(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function render(m) {
+  const d = document.createElement("div"); d.className = "msg" + (m.user === me?.user ? " me" : "");
+  const time = new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  let body = "";
+  if (m.kind === "image" && m.media) body = `<img src="${tunnel}/media/${m.media}" alt="">`;
+  else if (m.kind === "voice" && m.media) body = `<audio controls src="${tunnel}/media/${m.media}"></audio>`;
+  else if (m.kind === "video" && m.media) body = `<video controls src="${tunnel}/media/${m.media}"></video>`;
+  else if (m.media) body = `<a href="${tunnel}/media/${m.media}" target="_blank">attachment</a>`;
+  d.innerHTML = `<span class="u">${esc(m.user)}</span><span class="t">${time}</span>${m.text ? `<div>${esc(m.text)}</div>` : ""}${body}`;
+  $("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight;
 }
-async function replay() {
-  const wire = seal(sess, { path: "/echo", i: -2, pad: "x" });
-  const body = JSON.stringify({ ...wire, tok });
-  const a = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
-  const b = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body });
-  $("secresult").textContent = a.ok && b.status === 400 ? "replay: rejected ✓" : "replay: UNEXPECTED " + a.status + "/" + b.status;
+async function poll() { try { const msgs = await (await fetch(tunnel + "/messages?since=" + lastId)).json(); for (const m of msgs) { render(m); lastId = Math.max(lastId, m.id); } } catch (_) {} }
+async function send(text, media = "", kind = "text") {
+  if (!text && !media) return;
+  const r = await rpc("/send", { user: me.user, token: me.token, text, media, kind });
+  if (!r.ok) { $("pending").textContent = r.error === "auth" ? "auth failed — logout & recreate" : "send failed"; return; }
+  $("pending").textContent = "queued (1 msg/sec)"; setTimeout(() => $("pending").textContent = "", 1200);
+}
+async function upload(file, kind) {
+  if (file.size > 1_500_000) { $("pending").textContent = "file too large (max 1.5MB)"; return null; }
+  const r = await rpc("/upload", { user: me.user, token: me.token, data: b64(await file.arrayBuffer()), mime: file.type || "application/octet-stream", kind });
+  return r.ok ? r.media : null;
+}
+let rec, chunks = [];
+async function mic() {
+  if (rec && rec.state === "recording") { rec.stop(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    rec = new MediaRecorder(stream); chunks = []; $("mic").classList.add("rec");
+    rec.ondataavailable = e => chunks.push(e.data);
+    rec.onstop = async () => { $("mic").classList.remove("rec"); stream.getTracks().forEach(t => t.stop()); const blob = new Blob(chunks, { type: "audio/webm" }); const id = await upload(blob, "voice"); if (id) send("", id, "voice"); };
+    rec.start();
+  } catch (_) { $("pending").textContent = "mic denied"; }
+}
+function enter() {
+  $("setup").classList.remove("active"); $("chat").classList.add("active"); $("who").textContent = me.user;
+  poll(); setInterval(poll, 1000);
+  $("send").onclick = () => { const t = $("text").value.trim(); $("text").value = ""; send(t).catch(e => $("pending").textContent = e.message); };
+  $("text").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
+  $("attach").onclick = () => $("file").click();
+  $("file").onchange = async () => { const f = $("file").files[0]; if (!f) return; const kind = f.type.startsWith("image") ? "image" : f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "voice" : "file"; const id = await upload(f, kind); if (id) send("", id, kind); $("file").value = ""; };
+  $("mic").onclick = mic;
+  $("logout").onclick = () => { localStorage.removeItem("chaos_acct"); sessionStorage.removeItem("chaos_acct"); location.reload(); };
 }
 async function boot() {
-  try {
-    await init(); sess = newSession();
-    await connect();
-    stage("Connecting", "Checking environment"); setBar(90);
-    try { const att = await assess(); fetch(tunnel + "/attest", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(att) }).catch(() => {}); } catch (_) {}
-    await sleep(300);
-    $("tunnel").textContent = tunnel.replace("https://", ""); $("dot").className = "dot up";
-    $("loader").classList.remove("active"); $("app").classList.add("active"); sizeWrap();
-    $("start").onclick = () => run().catch(e => { log("error: " + e.message); $("start").disabled = false; });
-    $("tamper").onclick = () => tamper().catch(e => log("error: " + e.message));
-    $("replay").onclick = () => replay().catch(e => log("error: " + e.message));
-  } catch (e) { stage("Failed", e.message); $("stage-detail").classList.add("err"); setError(true); }
+  await init(); sess = newSession(); await getTok();
+  if (load()) enter(); else { $("setup").classList.add("active"); $("create").onclick = create; $("username").addEventListener("keydown", e => { if (e.key === "Enter") create(); }); }
 }
-boot();
+boot().catch(e => { const el = $("setuperr"); if (el) el.textContent = "connect failed: " + e.message; });
