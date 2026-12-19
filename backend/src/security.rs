@@ -9,7 +9,7 @@ pub fn harden() {
         let ctx = ScmpFilterContext::new(ScmpAction::Allow)?;
         let wx = (libc::PROT_WRITE | libc::PROT_EXEC) as u64;
         for name in ["mprotect", "mmap"] {
-            let cmp = ScmpArgCompare::new(2, ScmpCompareOp::MaskedEqual(wx), wx, 0)?;
+            let cmp = ScmpArgCompare::new(2, ScmpCompareOp::MaskedEqual(wx), wx);
             ctx.add_rule_conditional(ScmpAction::Errno(libc::EPERM), ScmpSyscall::from_name(name)?, &[cmp])?;
         }
         for name in ["ptrace", "process_vm_readv", "process_vm_writev", "bpf",
