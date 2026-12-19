@@ -44,12 +44,23 @@ impl Chat {
         if immediate { self.append(user, text, media, kind); }
     }
     pub fn flush(&self) {
-        let now = now_ms(); let mut batch = Vec::new();
-        { let mut q = self.queues.lock().unwrap(); let mut na = self.next_allowed.lock().unwrap();
-          for (u, queue) in q.iter_mut() { if now >= *na.get(u).unwrap_or(&0) { if let Some(m) = queue.pop_front() {
-              batch.push((u.clone(), m["text"].as_str().unwrap_or("").to_string(), m["media"].as_str().unwrap_or("").to_string(), m["kind"].as_str().unwrap_or("text").to_string()));
-              na.insert(u.clone(), now + 1000); } } } }
-        for (u, t, md, k) in batch { self.append(&u, &t, &md, &k); }
+        let now = now_ms();
+        let mut batch = Vec::new();
+        {
+            let mut q = self.queues.lock().unwrap();
+            let mut na = self.next_allowed.lock().unwrap();
+            for (u, queue) in q.iter_mut() {
+                if now >= *na.get(u).unwrap_or(&0) {
+                    if let Some(m) = queue.pop_front() {
+                        batch.push((u.clone(), m["text"].as_str().unwrap_or("").to_string(), m["media"].as_str().unwrap_or("").to_string(), m["kind"].as_str().unwrap_or("text").to_string()));
+                        na.insert(u.clone(), now + 1000);
+                    }
+                }
+            }
+        }
+        for (u, t, md, k) in batch {
+            self.append(&u, &t, &md, &k);
+        }
     }
         let now = now_ms(); let mut batch = Vec::new();
         { let mut q = self.queues.lock().unwrap(); let mut na = self.next_allowed.lock().unwrap();
