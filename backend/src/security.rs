@@ -6,7 +6,7 @@ pub fn harden() {
     unsafe { if libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) != 0 { log::log("sys", "mlockall unavailable (raise RLIMIT_MEMLOCK)"); } }
     // seccomp: enforce W^X (no writable+executable pages) + deny dangerous syscalls
     let res = (|| -> Result<(), Box<dyn std::error::Error>> {
-        let ctx = ScmpFilterContext::new(ScmpAction::Allow)?;
+        let mut ctx = ScmpFilterContext::new(ScmpAction::Allow)?;
         let wx = (libc::PROT_WRITE | libc::PROT_EXEC) as u64;
         for name in ["mprotect", "mmap"] {
             let cmp = ScmpArgCompare::new(2, ScmpCompareOp::MaskedEqual(wx), wx);
