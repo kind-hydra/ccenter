@@ -1,4 +1,4 @@
-mod config; mod crypto; mod log; mod chat; mod rpc; mod tui; mod tunnel;
+mod config; mod crypto; mod log; mod rpc; mod tui; mod tunnel;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use config::Config;
