@@ -11,11 +11,15 @@ pub type SharedChild = Arc<Mutex<Option<Child>>>;
 pub struct Github { pub owner: String, pub repo: String, pub token: String }
 fn extract_url(s: &str) -> Option<String> {
     let rest = &s[s.find("https://")?..];
-    let end = rest.find(".trycloudflare.com")?;
-    let url = &rest[..end + ".trycloudflare.com".len()];
-    let host = &url[8..];
-    if host.starts_with("api.") || !host.contains('-') { return None; }
-    Some(url.to_string())
+    for dom in [".trycloudflare.com", ".serveo.net"] {
+        if let Some(end) = rest.find(dom) {
+            let url = &rest[..end + dom.len()];
+            let sub = &url[8..end];
+            if sub.is_empty() || sub.starts_with("api.") || sub.contains('/') { continue; }
+            return Some(url.to_string());
+        }
+    }
+    None
 }
 impl Github {
     fn req(&self, method: &str, path: &str, body: Option<Value>) -> Result<Option<Value>> {
@@ -53,7 +57,7 @@ impl Github {
     }
 }
 fn line(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &AtomicBool) {
-    if ["trycloudflare", "ERR", "WRN", "Registered", "Connected"].iter().any(|k| l.contains(k)) { log::log("tunnel", l); }
+    if ["trycloudflare", "serveo", "Forwarding", "ERR", "WRN", "Registered", "Connected"].iter().any(|k| l.contains(k)) { log::log("tunnel", l); }
     if let Some(url) = extract_url(l) {
         if !published.swap(true, SeqCst) {
             match gh.publish(&url) {
@@ -67,14 +71,25 @@ fn line(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &Atomi
     }
 }
 pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Github>, site: String) {
+    let backend = std::env::var("TUNNEL").unwrap_or_else(|_| "se".into());
+    log::log("tunnel", &format!("backend: {backend}"));
     std::thread::spawn(move || {
         let opened = Arc::new(AtomicBool::new(false));
         while !shutdown.load(SeqCst) {
-            let mut child = match Command::new("cloudflared")
-                .args(["tunnel", "--url", &format!("http://127.0.0.1:{port}"),
-                       "--no-autoupdate", "--edge-ip-version", "4", "--ha-connections", "1", "--protocol", "auto"])
-                .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
-            { Ok(c) => c, Err(e) => { log::log("tunnel", &format!("spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } };
+            let mut cmd = if backend == "cf" {
+                let mut c = Command::new("cloudflared");
+                c.args(["tunnel", "--url", &format!("http://127.0.0.1:{port}"),
+                       "--no-autoupdate", "--edge-ip-version", "4", "--ha-connections", "1", "--protocol", "auto"]);
+                c
+            } else {
+                let mut c = Command::new("ssh");
+                c.args(["-R", &format!("80:localhost:{port}"), "-o", "StrictHostKeyChecking=no",
+                       "-o", "UserKnownHostsFile=/dev/null", "-o", "ServerAliveInterval=30",
+                       "-o", "ExitOnForwardFailure=yes", "serveo.net"]);
+                c
+            };
+            let mut child = match cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+            { Ok(c) => c, Err(e) => { log::log("tunnel", &format!("{backend} spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } };
             let out = child.stdout.take().unwrap();
             let err = child.stderr.take().unwrap();
             *shared.lock().unwrap() = Some(child);
@@ -84,7 +99,7 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
             for l in BufReader::new(err).lines().flatten() { line(&l, &gh, &site, &published, &opened); }
             { let mut g = shared.lock().unwrap(); if let Some(c) = g.as_mut() { let _ = c.wait(); } *g = None; }
             if shutdown.load(SeqCst) { break; }
-            log::log("tunnel", "cloudflared exited — restarting in 3s");
+            log::log("tunnel", &format!("{backend} exited — restarting in 3s"));
             std::thread::sleep(Duration::from_secs(3));
         }
     });
