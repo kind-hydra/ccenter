@@ -1,1 +1,1 @@
-export const LAPTOP_PUB_B64 = "2urGRl1wXfdPeTyeboJs22Gr1sEyFI3ud6I83+4E32g=";
+export const LAPTOP_PUB_B64 = "zHE7EReX3dmJSpYlniikZDXHz3uI27DwN2EDdHWmxVg=";
