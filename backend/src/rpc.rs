@@ -21,7 +21,7 @@ fn handle(mut req:tiny_http::Request,st:Arc<State>){
         Method::Options=>{let r=Response::empty(204).with_header(hdr(b"Access-Control-Allow-Origin",st.origin.as_bytes())).with_header(hdr(b"Access-Control-Allow-Methods",b"GET, POST, OPTIONS")).with_header(hdr(b"Access-Control-Allow-Headers",b"Content-Type, serveo-skip-browser-warning"));let _=req.respond(r);return;}
         Method::Get if req.url()=="/health"=>{respond(req,200,"{\"ok\":true}".into(),&st.origin);return;}
         Method::Get if req.url()=="/pubkey"=>{let pk=st.sk.public_key();respond(req,200,json!({"pub":B64.encode(pk.as_ref())}).to_string(),&st.origin);return;}
-        Method::Get if req.url()=="/challenge"=>{let ch=crypto::rand_hex16();st.pow.lock().unwrap().insert(ch.clone(),(now_ms(),18));respond(req,200,json!({"challenge":ch,"difficulty":18}).to_string(),&st.origin);return;}
+        Method::Get if req.url()=="/challenge"=>{let ch=crypto::rand_hex16();st.pow.lock().unwrap().insert(ch.clone(),(now_ms(),16));respond(req,200,json!({"challenge":ch,"difficulty":16}).to_string(),&st.origin);return;}
         Method::Post if req.url()=="/pow"=>{let mut b=String::new();let _=req.as_reader().take(4096).read_to_string(&mut b);let v:Value=serde_json::from_str(&b).unwrap_or(Value::Null);let ch=v["challenge"].as_str().unwrap_or("");let nonce=v["nonce"].as_u64().unwrap_or(0);
             let ok={let mut p=st.pow.lock().unwrap();match p.get(ch).map(|(t,d)|(*t,*d)){Some((t,d)) if now_ms()-t<120_000=>{p.remove(ch);let h=crypto::pow_hash(ch,nonce);crypto::lz_bits(&h)>=d},_=>false}};
             if !ok{log::log("rpc",&format!("pow-fail ip={ip}"));respond(req,403,"{}".into(),&st.origin);return;}

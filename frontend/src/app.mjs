@@ -42,8 +42,9 @@ async function rpc(payload) {
 }
 /* the proven loop: re-fetch URL + verify, retry until it connects */
 async function getTok() {
+  stage("Connecting", "Solving challenge"); setBar(55);
   const c = await (await fetch(tunnel + "/challenge", { headers: { "serveo-skip-browser-warning": "true" } })).json();
-  const sol = await solvePow(c.challenge, c.difficulty);
+  const sol = await solvePow(c.challenge, c.difficulty, n => { setBar(55 + Math.min(20, n / (2 ** c.difficulty) * 20)); stage("Connecting", "Solving challenge… " + (n / 1000).toFixed(0) + "k hashes"); });
   const r = await (await fetch(tunnel + "/pow", { method: "POST", headers: { "Content-Type": "text/plain", "serveo-skip-browser-warning": "true" }, body: JSON.stringify(sol) })).json();
   tok = r.token;
 }
