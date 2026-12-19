@@ -83,9 +83,7 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
                 c
             } else {
                 let mut c = Command::new("ssh");
-                c.args(["-n", "-R", &format!("80:localhost:{port}"), "-o", "StrictHostKeyChecking=no",
-                       "-o", "UserKnownHostsFile=/dev/null", "-o", "ServerAliveInterval=30",
-                       "-o", "ExitOnForwardFailure=yes", "serveo.net"]);
+                c.args(["-i", &format!("{}/.ssh/serveo_ccenter", std::env::var("HOME").unwrap_or_default()), "-n", "-R", &format!("{}:80:localhost:{port}", std::env::var("SERVEO_NAME").unwrap_or_else(|_| "ccenter".into())), "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "ServerAliveInterval=15", "-o", "ExitOnForwardFailure=yes", "serveo.net"]);
                 c
             };
             let mut child = match cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()

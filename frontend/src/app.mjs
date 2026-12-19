@@ -1,6 +1,6 @@
 import { init, newSession, seal, open } from "./secure.mjs";
 import { solvePow, assess } from "./guard.obf.mjs";
-import { OWNER, REPO, RAW_URL } from "./config.mjs";
+import { OWNER, REPO, RAW_URL, STABLE_URL } from "./config.mjs";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const setError = on => document.body.classList.toggle("err", on);
@@ -28,17 +28,7 @@ const SOURCES = [
   { u: `https://raw.githubusercontent.com/${OWNER}/${REPO}/state/tunnel.txt`, h: {} },
   { u: RAW_URL, h: {} },
 ];
-async function refreshTunnel() {
-  for (const s of SOURCES) {
-    try {
-      const r = await fetch(s.u + (s.u.includes("?") ? "&" : "?") + "v=" + Date.now(), { cache: "no-store", headers: s.h });
-      if (!r.ok) continue;
-      const t = (await r.text()).trim();
-      if (t.startsWith("https://") && !t.includes("console.serveo")) { tunnel = t; return; }
-    } catch (_) {}
-  }
-  throw new Error("discovery failed");
-}
+async function refreshTunnel() { tunnel = STABLE_URL; }
 async function getTok(first) {
   if (first) { stage("Connecting", "Solving challenge"); setBar(55); }
   const c = await (await fetch(tunnel + "/challenge")).json();   // simple GET, no preflight
