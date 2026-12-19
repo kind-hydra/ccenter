@@ -74,7 +74,7 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 #setup input{width:100%;margin:10px 0;background:var(--bg,#0e1116);border:1px solid var(--line,#232a33);color:var(--txt,#e6edf3);border-radius:8px;padding:11px;font-size:15px}
 .primary{background:var(--acc,#1f6feb);color:#fff;border:0;border-radius:8px;padding:10px 16px;cursor:pointer}
 .err{color:#f85149;font-size:13px;min-height:18px}
-.chat{height:min(72vh,640px);display:flex;flex-direction:column}
+.chat.active{height:min(72vh,640px);display:flex;flex-direction:column}
 .chathead{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line,#232a33)}
 .chan{font-weight:700;color:var(--acc,#58a6ff)}.who{flex:1;color:var(--mut,#8b949e);font-size:13px}.link{background:none;color:var(--mut,#8b949e);font-size:13px;padding:4px;cursor:pointer}
 #msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}

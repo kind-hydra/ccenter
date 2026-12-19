@@ -7,7 +7,7 @@
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';
                connect-src 'self' https://cdn.jsdelivr.net https://raw.githubusercontent.com https://*.trycloudflare.com https://*.serveousercontent.com;
-               img-src 'self' data:; base-uri 'none'; form-action 'none';
+               img-src 'self' https://*.serveousercontent.com data: blob:; media-src 'self' https://*.serveousercontent.com blob:; base-uri 'none'; form-action 'none';
                upgrade-insecure-requests; require-trusted-types-for 'script'">
 <title>ccenter</title>
 <link rel="icon" href="favicon.ico">
@@ -52,21 +52,6 @@
     <input id="file" type="file" accept="image/*,audio/*,video/*" hidden>
   </footer>
 </section>
-    <section class="metrics">
-      <div><span id="ok">0</span><small>ok</small></div>
-      <div><span id="fail">0</span><small>fail</small></div>
-      <div><span id="rps">–</span><small>rps</small></div>
-      <div><span id="p50">–</span><small>p50 ms</small></div>
-      <div><span id="p95">–</span><small>p95 ms</small></div>
-      <div><span id="max">–</span><small>max ms</small></div>
-    </section>
-    <section class="tests">
-      <button id="tamper">tamper</button>
-      <button id="replay">replay</button>
-      <span id="secresult"></span>
-    </section>
-    <pre id="log"></pre>
-  </section>
 </div>
 <script src="app.js"></script>
 </body>
