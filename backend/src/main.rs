@@ -5,7 +5,6 @@ use config::Config;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tunnel::{Github, SharedChild};
 #[derive(Parser)]
 #[command(name = "ccenter", version, about = "E2E-encrypted laptop tunnel + stress-test server")]
