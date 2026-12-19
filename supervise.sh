@@ -20,6 +20,7 @@ ulimit -l unlimited 2>/dev/null || true    # allow mlockall
 BWRAP=(bwrap --ro-bind / / --bind "$APP" "$APP" --dev /dev --dev-bind /dev/tty /dev/tty --proc /proc --tmpfs /tmp --unshare-pid --unshare-uts --unshare-ipc --unshare-cgroup-try --cap-drop ALL --die-with-parent --setenv HOME "$HOME" --setenv CCENTER_OPERATOR_SECRET "$CCENTER_OPERATOR_SECRET" --chdir "$APP")
 slog "sandbox: ro-root caps-dropped ns=pid,uts,ipc,cgroup seccomp-W^X die-with-parent"
 trap 'slog "supervisor stopping"; exit 0' INT TERM
+pkill -f "ssh.*serveo" 2>/dev/null || true
 while true; do
   slog "starting confined ccenter"
   set +e; "${BWRAP[@]}" -- ./backend/target/release/ccenter run; code=$?; set -e

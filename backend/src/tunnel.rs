@@ -74,7 +74,7 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
     { let (g, s, sh) = (gh.clone(), site.clone(), shutdown.clone());
       let published = Arc::new(AtomicBool::new(false)); let opened = Arc::new(AtomicBool::new(false));
       std::thread::spawn(move || {
-          let mut pos = 0u64;
+          let mut pos = std::fs::metadata("tunnel.log").map(|m| m.len()).unwrap_or(0);
           while !sh.load(SeqCst) {
               if let Ok(f) = std::fs::File::open("tunnel.log") {
                   let mut r = BufReader::new(f); let _ = r.seek(std::io::SeekFrom::Start(pos));
@@ -101,10 +101,10 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
                 cmd.stdin(Stdio::null()).stdout(Stdio::from(logf.try_clone().unwrap())).stderr(Stdio::from(logf));
                 match cmd.spawn() { Ok(c) => { let p = c.id(); std::mem::forget(c); *shared.lock().unwrap() = Some(p); p } Err(e) => { log::log("tunnel", &format!("spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } }
             };
-            unsafe { libc::waitpid(pid as i32, std::ptr::null_mut(), 0); }
+            let mut wstatus: i32 = 0; unsafe { libc::waitpid(pid as i32, &mut wstatus, 0); } let xcode = if libc::WIFEXITED(wstatus) { libc::WEXITSTATUS(wstatus) } else { -1 };
             *shared.lock().unwrap() = None;
             if shutdown.load(SeqCst) { break; }
-            log::log("tunnel", "exited — restarting in 3s"); std::thread::sleep(Duration::from_secs(3));
+            log::log("tunnel", &format!("exited code={xcode} — restarting in 3s")); std::thread::sleep(Duration::from_secs(3));
         }
     });
 }
