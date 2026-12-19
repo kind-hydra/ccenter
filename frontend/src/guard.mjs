@@ -9,7 +9,7 @@ export async function solvePow(challengeHex, difficulty, onProgress) {
   const dv = new DataView(buf.buffer);
   for (let nonce = 0; ; nonce++) {
     dv.setUint32(ch.length, nonce, true);
-    if (lzBits(sodium.crypto_hash_sha256(buf)) >= difficulty) return { challenge: challengeHex, nonce };
+    if (lzBits(sodium.crypto_hash(buf)) >= difficulty) return { challenge: challengeHex, nonce };
     if ((nonce & 0x3fff) === 0) { onProgress?.(nonce); await new Promise(r => setTimeout(r, 0)); }
     if (nonce === 0xffffffff) throw new Error("pow exhausted");
   }
@@ -53,7 +53,7 @@ export async function fingerprint() {
   parts.push([navigator.userAgent, navigator.language, (navigator.languages||[]).join(), navigator.platform,
     navigator.hardwareConcurrency, navigator.deviceMemory, screen.width + "x" + screen.height + "x" + screen.colorDepth,
     new Date().getTimezoneOffset(), Intl.DateTimeFormat().resolvedOptions().timeZone].join("|"));
-  return sodium.to_hex(sodium.crypto_hash_sha256(sodium.from_string(parts.join("§"))).slice(0, 16));
+  return sodium.to_hex(sodium.crypto_hash(sodium.from_string(parts.join("§"))).slice(0, 16));
 }
 
 /* ---- integrity: native-code + WASM self-test ---- */
@@ -62,7 +62,7 @@ export function integrity() {
   const checks = {
     fetchNative: native(window.fetch),
     toStringNative: native(Function.prototype.toString),
-    wasmOk: (() => { try { return sodium.crypto_hash_sha256(sodium.from_string("abc")).length === 32; } catch (_) { return false; } })(),
+    wasmOk: (() => { try { return sodium.crypto_hash(sodium.from_string("abc")).length === 64; } catch (_) { return false; } })(),
   };
   return checks;
 }
