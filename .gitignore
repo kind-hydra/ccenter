@@ -3,3 +3,7 @@ frontend/node_modules/
 backend/target/
 keys/
 tunnel.txt
+chat_state.zst
+chat_state.json
+media/
+tunnel.log

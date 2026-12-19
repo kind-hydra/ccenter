@@ -24,11 +24,10 @@ impl Chat {
             media: Mutex::new(HashMap::new()), queues: Mutex::new(HashMap::new()),
             next_allowed: Mutex::new(HashMap::new()), next_id: Mutex::new(0),
         };
-        if let Ok(d) = std::fs::read_to_string("chat_state.json") {
-            if let Ok(v) = serde_json::from_str::<Value>(&d) {
-                if let Some(u) = v["users"].as_object() {
-                    for (k, val) in u { if let Some(h) = val.as_str() { c.users.lock().unwrap().insert(k.clone(), h.to_string()); } }
-                }
+        let raw = std::fs::read("chat_state.zst").ok().and_then(|comp| zstd::decode_all(&comp[..]).ok()).or_else(|| std::fs::read("chat_state.json").ok());
+        if let Some(d) = raw {
+            if let Ok(v) = serde_json::from_slice::<Value>(&d) {
+                if let Some(u) = v["users"].as_object() { for (k, val) in u { if let Some(h) = val.as_str() { c.users.lock().unwrap().insert(k.clone(), h.to_string()); } } }
                 if let Some(m) = v["messages"].as_array() { *c.messages.lock().unwrap() = m.clone(); }
                 if let Some(id) = v["next_id"].as_u64() { *c.next_id.lock().unwrap() = id; }
             }
@@ -38,7 +37,7 @@ impl Chat {
     fn save(&self) {
         let u = self.users.lock().unwrap(); let m = self.messages.lock().unwrap(); let id = self.next_id.lock().unwrap();
         let v = json!({"users": *u, "messages": *m, "next_id": *id});
-        std::fs::write("chat_state.json", v.to_string()).ok();
+        if let Ok(comp) = zstd::encode_all(v.to_string().as_bytes(), 3) { std::fs::write("chat_state.zst", comp).ok(); }
     }
     pub fn register(&self, user: &str, token: &str) -> Result<(), String> {
         let u = user.trim().to_string();

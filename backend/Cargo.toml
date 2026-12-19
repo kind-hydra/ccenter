@@ -16,6 +16,7 @@ sodiumoxide = "0.2"
 tiny_http = "0.12"
 toml = "1"
 ureq = { version = "2", features = ["json"] }
+zstd = "0.14.5"
 
 [profile.release]
 lto = true
