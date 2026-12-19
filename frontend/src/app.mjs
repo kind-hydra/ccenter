@@ -1,9 +1,10 @@
 import { init, newSession, seal, open } from "./secure.mjs";
+import { solvePow, fingerprint, assess } from "./guard.mjs";
 import { RAW_URL } from "./config.mjs";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const setError = on => document.body.classList.toggle("err", on);
-let sess, tunnel = "";
+let sess, tunnel = "", tok = "";
 
 /* parallax */
 const bg = document.querySelector(".bg");
@@ -35,11 +36,17 @@ async function refreshTunnel() {
 async function rpc(payload) {
   const wire = seal(sess, payload);
   const t0 = performance.now();
-  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(wire) });
+  const res = await fetch(tunnel + "/rpc", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ ...wire, tok }) });
   if (!res.ok) throw new Error("HTTP " + res.status);
   return { ms: performance.now() - t0, msg: open(sess, await res.json(), wire.n) };
 }
 /* the proven loop: re-fetch URL + verify, retry until it connects */
+async function getTok() {
+  const c = await (await fetch(tunnel + "/challenge")).json();
+  const sol = await solvePow(c.challenge, c.difficulty);
+  const r = await (await fetch(tunnel + "/pow", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(sol) })).json();
+  tok = r.token;
+}
 async function connect() {
   let n = 0;
   for (;;) {
@@ -47,6 +54,7 @@ async function connect() {
       if (n === 0) { stage("Connecting", "Fetching tunnel"); setBar(30); }
       await refreshTunnel();
       if (n === 0) { stage("Connecting", "Verifying"); setBar(70); }
+      await getTok();
       await rpc({ path: "/echo", i: 0, pad: "x" });
       setBar(100); setError(false);
       return;
@@ -102,6 +110,7 @@ async function replay() {
 async function boot() {
   try {
     await init(); sess = newSession();
+  assess(null); // advisory; pass "hang"/"loop"/"throw" to enable self-sabotage on hard signals
     await connect();
     await sleep(300);
     $("tunnel").textContent = tunnel.replace("https://", ""); $("dot").className = "dot up";

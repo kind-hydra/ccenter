@@ -24,3 +24,18 @@ pub fn keygen() -> (String, String) {
     let (pk, sk) = box_::gen_keypair();
     (B64.encode(pk.as_ref()), B64.encode(sk.as_ref()))
 }
+
+pub fn rand_hex16() -> String {
+    let b = sodiumoxide::randombytes::randombytes(16);
+    b.iter().map(|x| format!("{:02x}", x)).collect()
+}
+pub fn pow_hash(challenge_hex: &str, nonce: u64) -> Vec<u8> {
+    use sodiumoxide::crypto::hash::sha256;
+    let ch = hex_decode(challenge_hex);
+    let mut buf = ch.clone(); buf.extend_from_slice(&(nonce as u32).to_le_bytes());
+    sha256::hash(&buf).as_ref().to_vec()
+}
+pub fn lz_bits(h: &[u8]) -> u32 {
+    let mut n = 0; for &b in h { if b == 0 { n += 8; continue; } n += b.leading_zeros(); break; } n
+}
+fn hex_decode(s: &str) -> Vec<u8> { (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i+2], 16).unwrap_or(0)).collect() }
