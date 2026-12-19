@@ -1,33 +1,21 @@
 cd ~/ccenter
-cat > backend/src/security.rs <<'EOF'
-use crate::log;
-use libseccomp::{ScmpAction, ScmpArgCompare, ScmpCompareOp, ScmpFilterContext, ScmpSyscall};
-
-pub fn harden() {
-    // lock all current+future pages so secrets never hit swap
-    unsafe { if libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) != 0 { log::log("sys", "mlockall unavailable (raise RLIMIT_MEMLOCK)"); } }
-    // seccomp: enforce W^X (no writable+executable pages) + deny dangerous syscalls
-    let res = (|| -> Result<(), Box<dyn std::error::Error>> {
-        let ctx = ScmpFilterContext::new(ScmpAction::Allow)?;
-        let wx = (libc::PROT_WRITE | libc::PROT_EXEC) as u64;
-        for name in ["mprotect", "mmap"] {
-            let cmp = ScmpArgCompare::new(2, ScmpCompareOp::MaskedEqual(wx), wx, 0)?;
-            ctx.add_rule_conditional(ScmpAction::Errno(libc::EPERM), ScmpSyscall::from_name(name)?, &[cmp])?;
+python3 - <<'PY'
+import re
+p="backend/src/tunnel.rs"; s=open(p).read()
+new='''fn line(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &AtomicBool) {
+    if ["trycloudflare", "serveo", "Forwarding", "ERR", "WRN", "Registered", "Connected"].iter().any(|k| l.contains(k)) { log::log("tunnel", l); }
+    if let Some(url) = extract_url(l) {
+        if !published.swap(true, SeqCst) {
+            match gh.publish(&url) {
+                Ok(_) => { if !opened.swap(true, SeqCst) { log::log("sys", &format!("site → {site}")); } }
+                Err(e) => { log::log("github", &format!("publish failed: {e}")); published.store(false, SeqCst); }
+            }
         }
-        for name in ["ptrace", "process_vm_readv", "process_vm_writev", "bpf",
-                     "kexec_load", "kexec_file_load", "mount", "umount2", "pivot_root",
-                     "swapon", "swapoff", "init_module", "finit_module", "delete_module"] {
-            ctx.add_rule(ScmpAction::Errno(libc::EPERM), ScmpSyscall::from_name(name)?)?;
-        }
-        ctx.load()?;
-        Ok(())
-    })();
-    match res {
-        Ok(_) => log::log("sys", "seccomp: W^X + denylist active"),
-        Err(e) => log::log("sys", &format!("seccomp failed: {e}")),
     }
-}
-EOF
+}'''
+s2=re.sub(r'fn line\(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &AtomicBool\) \{.*?\n\}', new, s, count=1, flags=re.S)
+open(p,"w").write(s2); print("line:", "ok" if s2!=s else "NO MATCH")
+PY
 cargo build --release --manifest-path backend/Cargo.toml
-git add -A && git commit -m "fix security.rs for libseccomp 0.4 API (ScmpFilterContext/ScmpArgCompare)" && git push
+git add -A && git commit -m "rewrite line() balanced, no browser auto-open" && git push
 echo DONE

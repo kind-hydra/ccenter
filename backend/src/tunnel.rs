@@ -61,8 +61,7 @@ fn line(l: &str, gh: &Github, site: &str, published: &AtomicBool, opened: &Atomi
     if let Some(url) = extract_url(l) {
         if !published.swap(true, SeqCst) {
             match gh.publish(&url) {
-                Ok(_) => if !opened.swap(true, SeqCst) {
-                    log::log("sys", &format!("site → {site}"));,
+                Ok(_) => { if !opened.swap(true, SeqCst) { log::log("sys", &format!("site → {site}")); } }
                 Err(e) => { log::log("github", &format!("publish failed: {e}")); published.store(false, SeqCst); }
             }
         }
