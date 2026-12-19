@@ -7,9 +7,9 @@ command -v bwrap >/dev/null 2>&1 || { echo "bubblewrap required: sudo dnf instal
 [ -x backend/target/release/ccenter ] || cargo build --release --manifest-path backend/Cargo.toml
 slog "supervisor online pid=$$ — provisioning"
 # keys & permissions
-[ -f secret.key ] || { ./backend/target/release/ccenter keygen; slog "generated server key"; }
+[ -f keys/laptop.key ] || { ./backend/target/release/ccenter keygen; slog "generated server key"; }
 [ -f operator.key ] || { head -c32 /dev/urandom | od -An -tx1 | tr -d ' \n' > operator.key; slog "generated operator secret"; }
-chmod 600 secret.key operator.key serveo_known_hosts 2>/dev/null || true
+chmod 600 keys/laptop.key operator.key serveo_known_hosts 2>/dev/null || true
 chmod 600 "$HOME/.ssh/serveo_ccenter" 2>/dev/null || true
 chmod 700 media 2>/dev/null || true
 export CCENTER_OPERATOR_SECRET="$(cat operator.key)"
