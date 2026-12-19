@@ -5,6 +5,7 @@
     "start": "systemd-inhibit --what=idle:sleep --why=ccenter cargo run --release --manifest-path backend/Cargo.toml -- run",
     "doctor": "cargo run --release --manifest-path backend/Cargo.toml -- doctor",
     "build": "cd frontend && npm install && npm run build",
-    "build:rust": "cargo build --release --manifest-path backend/Cargo.toml"
+    "build:rust": "cargo build --release --manifest-path backend/Cargo.toml",
+    "supervise": "bash supervise.sh"
   }
 }
