@@ -33,34 +33,33 @@ fn render(text: &str) -> Vec<u8> {
     let (w, h) = (240u32, 90u32);
     let mut img = RgbImage::new(w, h);
     for y in 0..h { for x in 0..w {
-        let n = rnd();
-        let wave = ((x as f32 * 0.3).sin() * 22.0 + (y as f32 * 0.5).cos() * 22.0) as i32;
-        let v = ((n & 0xFF) as i32 + wave).clamp(0, 255) as u8;
-        img.put_pixel(x, y, Rgb([v.wrapping_add(((n >> 8) & 0x3F) as u8), v.wrapping_add(((n >> 14) & 0x3F) as u8), v.wrapping_add(((n >> 20) & 0x3F) as u8)]));
+        let hf = (((x * 7 + y * 13) % 17) as i32 - 8) * 2;
+        let sine = ((x as f32 * 0.7).sin() * (y as f32 * 0.7).cos() * 8.0) as i32;
+        let v = (205i32 + hf + sine).clamp(160, 250) as u8;
+        img.put_pixel(x, y, Rgb([v, v, v]));
     }}
     let font = FontRef::try_from_slice(FONT).unwrap();
     let nc = text.chars().count().max(1);
     for (i, ch) in text.chars().enumerate() {
-        let scale = 40.0 + rf() * 12.0;
-        let x = 12 + i as i32 * (200 / nc as i32) + (rf() * 8.0) as i32 - 4;
-        let y = 16 + (rf() * 16.0) as i32;
-        let color = Rgb([(rf() * 110.0) as u8, (rf() * 110.0) as u8, (rf() * 110.0) as u8]);
-        draw_text_mut(&mut img, color, x, y, scale, &font, &ch.to_string());
+        let scale = 46.0 + rf() * 6.0;
+        let x = 14 + i as i32 * (210 / nc as i32) + (rf() * 4.0) as i32 - 2;
+        let y = 20 + (rf() * 6.0) as i32;
+        let d = (rf() * 40.0) as u8;
+        draw_text_mut(&mut img, Rgb([d, d, d + 10]), x, y, scale, &font, &ch.to_string());
     }
-    for _ in 0..7 {
-        let c = Rgb([(rf() * 255.0) as u8, (rf() * 255.0) as u8, (rf() * 255.0) as u8]);
-        draw_line_segment_mut(&mut img, (rf() * w as f32, rf() * h as f32), (rf() * w as f32, rf() * h as f32), c);
+    for _ in 0..3 {
+        let g = (120.0 + rf() * 80.0) as u8;
+        draw_line_segment_mut(&mut img, (rf() * w as f32, rf() * h as f32), (rf() * w as f32, rf() * h as f32), Rgb([g, g, g]));
     }
-    for _ in 0..(w * h / 6) {
-        let x = (rf() * w as f32) as u32; let y = (rf() * h as f32) as u32;
-        let v = if rf() > 0.5 { 255 } else { 0 };
-        img.put_pixel(x.min(w - 1), y.min(h - 1), Rgb([v, v, v]));
-    }
-    let mut out = RgbImage::new(w, h);
+    let mut out = imageproc::filter::gaussian_blur_f32(&img, 1.3);
     for y in 0..h { for x in 0..w {
-        let sx = (x as i32 + ((y as f32 * 0.15).sin() * 4.0) as i32).clamp(0, w as i32 - 1) as u32;
-        let sy = (y as i32 + ((x as f32 * 0.1).sin() * 3.0) as i32).clamp(0, h as i32 - 1) as u32;
-        out.put_pixel(x, y, *img.get_pixel(sx, sy));
+        let p = *out.get_pixel(x, y);
+        let adv = (((x ^ y) % 5) as i32 - 2) * 7 + ((x as f32 * 1.3).sin() * 9.0) as i32;
+        out.put_pixel(x, y, Rgb([
+            (p[0] as i32 + adv).clamp(0, 255) as u8,
+            (p[1] as i32 - adv).clamp(0, 255) as u8,
+            (p[2] as i32 + adv / 2).clamp(0, 255) as u8,
+        ]));
     }}
     let mut buf = Vec::new();
     out.write_to(&mut Cursor::new(&mut buf), ImageFormat::Png).unwrap();
