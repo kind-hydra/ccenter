@@ -3,8 +3,88 @@ use anyhow::Result;
 use crossterm::{event::{self, Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind, EnableMouseCapture, DisableMouseCapture}, execute, terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen}};
 use ratatui::{backend::CrosstermBackend, layout::{Constraint, Direction, Layout}, style::{Color, Modifier, Style}, text::{Line, Span}, widgets::{Paragraph, Tabs}, Terminal};
 use std::io;
-use std::sync::{atomic::{AtomicBool, Ordering::SeqCst}, Arc};
+use std::os::unix::process::CommandExt;
+use std::sync::{atomic::{AtomicBool, AtomicI32, Ordering::SeqCst}, Arc};
 use std::time::Duration;
+
+/// In-flight `reload` build. cargo runs on a background thread so the TUI keeps
+/// drawing, streaming build logs, and honoring keys while it compiles.
+struct Reload {
+    finished: AtomicBool,
+    success: AtomicBool,
+    cancelled: AtomicBool,
+    child_pid: AtomicI32,
+}
+
+fn start_reload() -> Arc<Reload> {
+    let r = Arc::new(Reload {
+        finished: AtomicBool::new(false),
+        success: AtomicBool::new(false),
+        cancelled: AtomicBool::new(false),
+        child_pid: AtomicI32::new(0),
+    });
+    let spawn = std::process::Command::new("cargo")
+        .args(["build", "--release", "--manifest-path", "backend/Cargo.toml"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .process_group(0) // own group so cancel kills cargo + its rustc children
+        .spawn();
+    let mut child = match spawn {
+        Ok(c) => c,
+        Err(e) => {
+            log::log("fail", &format!("cargo spawn: {e}"));
+            r.success.store(false, SeqCst);
+            r.finished.store(true, SeqCst);
+            return r;
+        }
+    };
+    r.child_pid.store(child.id() as i32, SeqCst);
+    let stderr = match child.stderr.take() {
+        Some(s) => s,
+        None => {
+            r.success.store(false, SeqCst);
+            r.finished.store(true, SeqCst);
+            return r;
+        }
+    };
+    let rr = r.clone();
+    std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        let reader = BufReader::new(stderr);
+        for line in reader.lines() {
+            if rr.cancelled.load(SeqCst) { break; }
+            match line {
+                Ok(l) => { let t = l.trim(); if !t.is_empty() { log::log("build", t); } }
+                Err(_) => break,
+            }
+        }
+        let ok = matches!(child.wait(), Ok(s) if s.success()) && !rr.cancelled.load(SeqCst);
+        if ok { log::log("build", "build ok — restarting…"); }
+        rr.success.store(ok, SeqCst);
+        rr.finished.store(true, SeqCst);
+    });
+    r
+}
+
+fn cancel_reload(r: &Reload) {
+    r.cancelled.store(true, SeqCst);
+    let pid = r.child_pid.load(SeqCst);
+    if pid > 0 { unsafe { libc::kill(-pid, libc::SIGKILL); } }
+}
+
+/// Replace the process with the freshly built binary. Only returns on failure.
+fn try_exec(listen_fd: i32, shared: &SharedChild) -> io::Error {
+    unsafe { libc::fcntl(listen_fd, libc::F_SETFD, 0); }
+    let exe = std::env::current_exe().unwrap();
+    let pid = *shared.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("run").env("CCENTER_LISTEN_FD", listen_fd.to_string());
+    if let Some(p) = pid { cmd.env("CCENTER_SSH_PID", p.to_string()); }
+    let _ = disable_raw_mode();
+    let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+    cmd.exec()
+}
+
 pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd: i32) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -13,14 +93,34 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
     let (mut input, mut back) = (String::new(), 0u16);
     let mut sel = String::from("all");
     let mut alert: Option<(String, String)> = None;
+    let mut reload: Option<Arc<Reload>> = None;
     let res = loop {
         if shutdown.load(SeqCst) { break Ok(()); }
+        // Finish a background reload without ever blocking the draw loop.
+        let st = reload.as_ref().map(|r| (r.finished.load(SeqCst), r.success.load(SeqCst), r.cancelled.load(SeqCst)));
+        if let Some((fin, ok, cancelled)) = st {
+            if fin {
+                if ok {
+                    let err = try_exec(listen_fd, &shared);
+                    // exec failed: restore the terminal and keep running.
+                    let _ = enable_raw_mode();
+                    let _ = execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture);
+                    let _ = term.clear();
+                    log::log("fail", &format!("exec failed: {err}"));
+                } else if !cancelled {
+                    log::log("fail", "reload build failed — staying on current binary");
+                }
+                reload = None;
+            }
+        }
         if let Some(a) = log::take_alert() { alert = Some(a); }
         let entries = log::snapshot();
         let mut tags: Vec<String> = entries.iter().map(|e| e.tag.clone()).collect(); tags.sort(); tags.dedup();
         let mut tabs: Vec<String> = vec!["all".into()]; tabs.extend(tags);
         let idx = tabs.iter().position(|t| *t == sel).unwrap_or(0);
         let filtered: Vec<&log::Entry> = if idx == 0 { entries.iter().collect() } else { entries.iter().filter(|e| e.tag == sel).collect() };
+        let reloading = reload.is_some();
+        let hint = if reloading { "  (rebuilding… Esc cancels)" } else { "  (←/→ logs · wheel/↑↓ scroll)" };
         term.draw(|f| {
             let area = f.area();
             let ha = alert.is_some();
@@ -41,13 +141,16 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
             }).collect();
             f.render_widget(Paragraph::new(lines), ch[2]);
             f.render_widget(Paragraph::new(Line::from(vec![Span::styled("> ", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)), Span::raw(input.clone()),
-                Span::styled("  (←/→ logs · wheel/↑↓ scroll)", Style::default().fg(Color::DarkGray))])), ch[3]);
+                Span::styled(hint, Style::default().fg(Color::DarkGray))])), ch[3]);
             f.set_cursor_position((ch[3].x + 2 + input.len() as u16, ch[3].y));
         })?;
         if event::poll(Duration::from_millis(100))? {
             match event::read()? {
                 Event::Key(k) => {
-                    if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') { break Ok(()); }
+                    if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
+                        if let Some(r) = &reload { cancel_reload(r); }
+                        break Ok(());
+                    }
                     match k.code {
                         KeyCode::Left => { sel = tabs[(idx + tabs.len() - 1) % tabs.len()].clone(); back = 0; }
                         KeyCode::Right => { sel = tabs[(idx + 1) % tabs.len()].clone(); back = 0; }
@@ -57,10 +160,16 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
                         KeyCode::PageDown => back = back.saturating_sub(10),
                         KeyCode::Home => back = u16::MAX,
                         KeyCode::End => back = 0,
-                        KeyCode::Enter => { if command(&input, &shared, port, listen_fd) { break Ok(()); } input.clear(); }
+                        KeyCode::Enter => { if command(&input, &shared, port, listen_fd, &mut reload) { break Ok(()); } input.clear(); }
                         KeyCode::Backspace => { input.pop(); }
                         KeyCode::Char(c) => input.push(c),
-                        KeyCode::Esc => break Ok(()),
+                        KeyCode::Esc => {
+                            if reload.is_some() {
+                                if let Some(r) = &reload { cancel_reload(r); }
+                                reload = None;
+                                log::log("sys", "reload cancelled");
+                            } else { break Ok(()); }
+                        }
                         _ => {}
                     }
                 }
@@ -70,11 +179,13 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
             }
         }
     };
+    if let Some(r) = &reload { cancel_reload(r); }
     disable_raw_mode()?;
     execute!(term.backend_mut(), LeaveAlternateScreen, DisableMouseCapture)?;
     res
 }
-fn command(cmd: &str, shared: &SharedChild, port: u16, listen_fd: i32) -> bool {
+
+fn command(cmd: &str, shared: &SharedChild, port: u16, listen_fd: i32, reload: &mut Option<Arc<Reload>>) -> bool {
     match cmd.trim() {
         "" => {}
         "help" => log::log("sys", "commands: help | url | status | clear | restart | reload | quit"),
@@ -84,26 +195,14 @@ fn command(cmd: &str, shared: &SharedChild, port: u16, listen_fd: i32) -> bool {
                 .unwrap_or_default();
             log::log("sys", &format!("tunnel: {}", s.trim()));
         }
-        "status" => log::log("sys", &format!("backend={} port={} logs={}", std::env::var("TUNNEL").unwrap_or_else(|_| "se".into()), port, log::snapshot().len())),
+        "status" => log::log("sys", &format!("backend={} port={} logs={} reloading={}", std::env::var("TUNNEL").unwrap_or_else(|_| "se".into()), port, log::snapshot().len(), reload.is_some())),
         "clear" => log::clear(),
         "restart" => { if let Some(pid) = *shared.lock().unwrap_or_else(|e| e.into_inner()) { unsafe { libc::kill(pid as i32, libc::SIGTERM); } } log::log("tunnel", "restarting…"); }
         "reload" => {
-            log::log("sys", "rebuilding…");
-            let out = std::process::Command::new("cargo").args(["build", "--release", "--manifest-path", "backend/Cargo.toml"]).output();
-            match out { Ok(o) if o.status.success() => {}, Ok(o) => { log::log("fail", &format!("build failed: {}", String::from_utf8_lossy(&o.stderr).chars().take(300).collect::<String>())); return false; } Err(e) => { log::log("fail", &format!("cargo: {e}")); return false; } }
+            if reload.is_some() { log::log("sys", "already rebuilding — Esc to cancel"); return false; }
             if listen_fd < 3 { log::log("fail", "invalid listen fd"); return false; }
-            unsafe { libc::fcntl(listen_fd, libc::F_SETFD, 0); }
-            let exe = std::env::current_exe().unwrap();
-            let pid = *shared.lock().unwrap_or_else(|e| e.into_inner());
-            let mut cmd = std::process::Command::new(exe);
-            cmd.arg("run").env("CCENTER_LISTEN_FD", listen_fd.to_string());
-            if let Some(p) = pid { cmd.env("CCENTER_SSH_PID", p.to_string()); }
-            let _ = disable_raw_mode();
-            let _ = execute!(std::io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
-            use std::os::unix::process::CommandExt;
-            let e = cmd.exec();
-            log::log("fail", &format!("exec failed: {e}"));
-            return false;
+            log::log("sys", "rebuilding in background — watch the build tab, Esc to cancel");
+            *reload = Some(start_reload());
         }
         "quit" | "exit" => return true,
         c => log::log("sys", &format!("unknown command: {c} (try 'help')")),
