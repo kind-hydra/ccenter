@@ -148,13 +148,32 @@ $("setuperr").textContent = "could not read identity file";
 }
 }
 const MEDIA_ID_RE = /^[0-9a-f]{1,64}$/i;
+const IMAGE_EXTS = new Set(["png","jpg","jpeg","jfif","pjpeg","pjp","gif","webp","avif","apng","bmp","dib","ico","cur","svg","svgz","jxl","heic","heif","tif","tiff"]);
+const EXT_MIME = { svg:"image/svg+xml", svgz:"image/svg+xml", jxl:"image/jxl", avif:"image/avif", heic:"image/heic", heif:"image/heif", apng:"image/apng", bmp:"image/bmp", dib:"image/bmp", ico:"image/x-icon", cur:"image/x-icon", tif:"image/tiff", tiff:"image/tiff", jfif:"image/jpeg", pjpeg:"image/jpeg", pjp:"image/jpeg", jpg:"image/jpeg", jpeg:"image/jpeg", png:"image/png", gif:"image/gif", webp:"image/webp" };
+const fileExt = f => (f.name.split(".").pop() || "").toLowerCase();
+function detectKind(f){ const t = (f.type || "").toLowerCase(); if (t.startsWith("image/") || IMAGE_EXTS.has(fileExt(f))) return "image"; if (t.startsWith("video/")) return "video"; if (t.startsWith("audio/")) return "voice"; return "file"; }
 const MAX_TEXT_BYTES = 1024 * 1024;
 const byId = new Map();
 let menuEl = null;
 function closeMenu(){ if (menuEl){ menuEl.remove(); menuEl = null; } }
 addEventListener("click", closeMenu);
 addEventListener("contextmenu", e => { if (!e.target.closest(".msg")) closeMenu(); });
-function showMenu(x, y, items){ closeMenu(); menuEl = document.createElement("div"); menuEl.className = "ctx"; menuEl.style.left = Math.min(x, innerWidth - 150) + "px"; menuEl.style.top = Math.min(y, innerHeight - 40 * items.length) + "px"; for (const [label, fn] of items){ const b = document.createElement("button"); b.textContent = label; b.onclick = ev => { ev.stopPropagation(); closeMenu(); fn(); }; menuEl.appendChild(b); } document.body.appendChild(menuEl); }
+function showMenu(x, y, items){
+closeMenu();
+menuEl = document.createElement("div");
+menuEl.className = "ctx";
+menuEl.style.position = "fixed";
+menuEl.style.zIndex = "2147483647";
+menuEl.style.margin = "0";
+for (const [label, fn] of items){ const b = document.createElement("button"); b.textContent = label; b.onclick = ev => { ev.stopPropagation(); closeMenu(); fn(); }; menuEl.appendChild(b); }
+document.body.appendChild(menuEl);
+const w = menuEl.offsetWidth, h = menuEl.offsetHeight;
+let left = x, top = y;
+if (left + w > innerWidth - 4) left = Math.max(4, innerWidth - w - 4);
+if (top + h > innerHeight - 4) top = Math.max(4, y - h);
+menuEl.style.left = left + "px";
+menuEl.style.top = top + "px";
+}
 function showHistory(id){ const m = byId.get(id); if (!m) return; const ov = document.createElement("div"); ov.className = "hist-ov"; const box = document.createElement("div"); box.className = "hist"; const h = document.createElement("h3"); h.textContent = "Edit history"; box.appendChild(h); const vers = [{ text: m.text, ts: m.edit_ts || m.ts, cur: true }, ...(m.history || []).slice().reverse()]; for (const v of vers){ const d = document.createElement("div"); d.className = "hist-v" + (v.cur ? " cur" : ""); const t = document.createElement("span"); t.className = "t"; t.textContent = new Date(v.ts).toLocaleString() + (v.cur ? " (current)" : ""); const x = document.createElement("div"); x.textContent = v.text; d.append(t, x); box.appendChild(d); } const c = document.createElement("button"); c.textContent = "close"; c.onclick = () => ov.remove(); box.appendChild(c); ov.appendChild(box); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.appendChild(ov); }
 function applyUpdate(m){ if (!m || m.id == null) return; byId.set(m.id, m); const old = nodes.get(m.id); const fresh = buildMsg(m); if (old) old.replaceWith(fresh); else { $("msgs").appendChild(fresh); } nodes.set(m.id, fresh); }
 function startEdit(id){ const m = byId.get(id); const node = nodes.get(id); if (!m || !node) return; const body = node.querySelector(".body") || node.appendChild(document.createElement("div")); const ta = document.createElement("textarea"); ta.className = "editor"; ta.value = m.text; const bar = document.createElement("div"); const save = document.createElement("button"); save.textContent = "save"; const cancel = document.createElement("button"); cancel.textContent = "cancel"; bar.append(save, cancel); body.replaceChildren(ta, bar); cancel.onclick = () => applyUpdate(m); save.onclick = async () => { const text = ta.value; if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES){ $("pending").textContent = "message too large (max 1 MiB)"; return; } save.disabled = true; try { const r = await rpc("/edit", { user: me.user, token: me.token, id, text }); if (r.ok) applyUpdate(r.msg || { ...m, text, edited: true, edit_ts: Date.now(), history: [...(m.history || []), { text: m.text, ts: m.edit_ts || m.ts }] }); else { $("pending").textContent = r.error || "edit failed"; applyUpdate(m); } } catch (e){ $("pending").textContent = e.message; applyUpdate(m); } }; }
@@ -234,7 +253,7 @@ d.addEventListener("contextmenu", e => { e.preventDefault(); const items = []; i
 if (m.text) { const x = document.createElement("div"); x.className = "body"; x.textContent = m.text; d.appendChild(x); }
 if (m.media && MEDIA_ID_RE.test(m.media)) {
 const url = tunnel + "/media/" + m.media; let el;
-if (m.kind === "image") { el = document.createElement("img"); el.src = url; el.alt = ""; el.className = "media"; }
+if (m.kind === "image") { el = document.createElement("img"); el.src = url; el.alt = ""; el.className = "media"; el.onerror = () => { const a2 = document.createElement("a"); a2.href = url; a2.target = "_blank"; a2.rel = "noopener noreferrer"; a2.className = "filechip"; a2.download = m.name || "image"; a2.textContent = (m.name || "image") + " — preview unavailable, download"; el.replaceWith(a2); }; }
 else if (m.kind === "voice") { el = document.createElement("audio"); el.controls = true; el.src = url; el.className = "media"; }
 else if (m.kind === "video") { el = document.createElement("video"); el.controls = true; el.src = url; el.className = "media"; }
 else {
@@ -267,10 +286,10 @@ for (const m of (data.updates || [])) applyUpdate(m);
 } catch (_) {}
 }
 async function send(text, media = "", kind = "text", name = "") { if (!text && !media) return; if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES){ $("pending").textContent = "message too large (max 1 MiB)"; return; } const payload = { user: me.user, token: me.token, text, media, kind }; if (name) payload.name = name; const r = await rpc("/send", payload); if (!r.ok) { $("pending").textContent = r.error === "auth" ? "auth failed — logout & recreate" : (r.error || "send failed"); return; } $("pending").textContent = "queued (3 / 3s)"; setTimeout(() => $("pending").textContent = "", 1200); }
-async function upload(file, kind) { if (file.size > 1_500_000) { $("pending").textContent = "file too large (max 1.5MB)"; return null; } const r = await rpc("/upload", { user: me.user, token: me.token, data: b64(await file.arrayBuffer()), mime: file.type || "application/octet-stream", name: file.name || "", kind }); if (!r.ok) { $("pending").textContent = r.error || "upload failed"; return null; } return { media: r.media, name: r.name || file.name || "" }; }
+async function upload(file, kind) { if (file.size > 1_500_000) { $("pending").textContent = "file too large (max 1.5MB)"; return null; } const r = await rpc("/upload", { user: me.user, token: me.token, data: b64(await file.arrayBuffer()), mime: file.type || EXT_MIME[fileExt(file)] || "application/octet-stream", name: file.name || "", kind }); if (!r.ok) { $("pending").textContent = r.error || "upload failed"; return null; } return { media: r.media, name: r.name || file.name || "" }; }
 let rec, chunks = [];
 async function mic() { if (rec && rec.state === "recording") { rec.stop(); return; } try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); rec = new MediaRecorder(stream); chunks = []; $("mic").classList.add("rec"); rec.ondataavailable = e => chunks.push(e.data); rec.onstop = async () => { $("mic").classList.remove("rec"); stream.getTracks().forEach(t => t.stop()); const blob = new Blob(chunks, { type: "audio/webm" }); const up = await upload(blob, "voice"); if (up) send("", up.media, "voice", up.name); }; rec.start(); } catch (_) { $("pending").textContent = "mic denied"; } }
-function enterChat() { $("setup").classList.remove("active"); $("loader").classList.remove("active"); $("app").classList.add("active"); $("who").textContent = me.user; sizeWrap(); poll(); setInterval(poll, 1000); $("send").onclick = () => { const t = $("text").value.trim(); $("text").value = ""; send(t).catch(e => $("pending").textContent = e.message); }; $("text").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); }); $("attach").onclick = () => $("file").click(); $("file").onchange = async () => { const f = $("file").files[0]; if (!f) return; const kind = f.type.startsWith("image") ? "image" : f.type.startsWith("video") ? "video" : f.type.startsWith("audio") ? "voice" : "file"; const up = await upload(f, kind); if (up) send("", up.media, kind, up.name); $("file").value = ""; }; $("mic").onclick = mic; if ($("backup")) $("backup").onclick = () => { exportIdentityFile(me).then(r => { if (r !== "cancelled") $("pending").textContent = "backup saved"; }).catch(() => { $("pending").textContent = "backup failed"; }); }; $("logout").onclick = async () => { await clearIdentity(); location.reload(); }; }
+function enterChat() { $("setup").classList.remove("active"); $("loader").classList.remove("active"); $("app").classList.add("active"); $("who").textContent = me.user; sizeWrap(); poll(); setInterval(poll, 1000); $("send").onclick = () => { const t = $("text").value.trim(); $("text").value = ""; send(t).catch(e => $("pending").textContent = e.message); }; $("text").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); }); $("attach").onclick = () => $("file").click(); $("file").onchange = async () => { const f = $("file").files[0]; if (!f) return; const kind = detectKind(f); const up = await upload(f, kind); if (up) send("", up.media, kind, up.name); $("file").value = ""; }; $("mic").onclick = mic; if ($("backup")) $("backup").onclick = () => { exportIdentityFile(me).then(r => { if (r !== "cancelled") $("pending").textContent = "backup saved"; }).catch(() => { $("pending").textContent = "backup failed"; }); }; $("logout").onclick = async () => { await clearIdentity(); location.reload(); }; }
 async function boot() {
 try {
 injectStyle();

@@ -266,7 +266,13 @@ impl Chat {
     #[cfg(test)]
     pub fn store_media(&self, mime: &str, bytes: Vec<u8>) -> String { self.store_media_with_name(mime, "", bytes) }
     pub fn store_media_with_name(&self, mime: &str, name: &str, bytes: Vec<u8>) -> String {
-        const OK: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp", "audio/webm", "audio/ogg", "audio/mpeg", "video/mp4", "video/webm"];
+        const OK: &[&str] = &[
+        "image/png", "image/jpeg", "image/jpg", "image/pjpeg", "image/gif", "image/webp", "image/avif", "image/apng",
+        "image/bmp", "image/x-icon", "image/vnd.microsoft.icon", "image/tiff", "image/heic", "image/heif",
+        "image/heic-sequence", "image/heif-sequence", "image/jxl", "image/jpeg-xl", "image/x-jxl", "image/svg+xml",
+        "audio/webm", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac", "audio/flac", "audio/wav", "audio/x-wav",
+        "video/mp4", "video/webm", "video/ogg", "video/quicktime", "video/x-matroska",
+    ];
         let mime = if OK.contains(&mime) { mime } else { "application/octet-stream" };
         let safe_name = sanitize_filename(name);
         let id = format!("{}{:x}", now_ms(), rid());

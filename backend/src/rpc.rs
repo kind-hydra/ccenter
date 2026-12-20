@@ -121,6 +121,7 @@ let mut r = Response::from_data(bytes)
 .with_header(hdr(b"Referrer-Policy", b"no-referrer"))
 .with_header(hdr(b"Content-Disposition", disp.as_bytes()))
 .with_header(hdr(b"Cache-Control", b"public, max-age=31536000"))
+.with_header(hdr(b"Content-Security-Policy", b"sandbox"))
 .with_header(hdr(b"X-App-Hash", st.app_hash.as_bytes()));
 if st.shutdown.load(SeqCst) {
 r = r.with_header(hdr(b"X-Server-Shutdown", b"1"));
