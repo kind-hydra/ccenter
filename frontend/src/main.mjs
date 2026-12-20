@@ -51,7 +51,35 @@ async function upload(file,kind){ if(file.size>1_500_000){$("pending").textConte
 async function mic(){ if(rec&&rec.state==="recording"){rec.stop();return;} try{ const stream=await navigator.mediaDevices.getUserMedia({audio:true}); rec=new MediaRecorder(stream); chunks=[]; $("mic").classList.add("rec"); rec.ondataavailable=e=>chunks.push(e.data); rec.onstop=async()=>{$("mic").classList.remove("rec");stream.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:"audio/webm"});const up=await upload(blob,"voice");if(up)send("",up.media,"voice",up.name);}; rec.start(); }catch(_){$("pending").textContent="mic denied";} }
 async function load(){ const acct=await loadIdentity(); if(acct){me=acct;return true;} return false; }
 function enterChat(){ $("setup").classList.remove("active");$("loader").classList.remove("active");$("app").classList.add("active");$("who").textContent=me.user; sizeWrap(); poll(); pollTimer=setInterval(poll,1000); $("send").onclick=()=>{const t=$("text").value.trim();$("text").value="";send(t).catch(e=>$("pending").textContent=e.message);}; $("text").onkeydown=e=>{if(e.key==="Enter")$("send").click();}; $("attach").onclick=()=>$("file").click(); $("file").onchange=async()=>{const f=$("file").files[0];if(!f)return;const kind=detectKind(f);const up=await upload(f,kind);if(up)send("",up.media,kind,up.name);$("file").value="";}; $("mic").onclick=mic; if($("backup"))$("backup").onclick=()=>{exportIdentityFile(me).then(r=>{if(r!=="cancelled")$("pending").textContent="backup saved";}).catch(()=>{$("pending").textContent="backup failed";});}; $("logout").onclick=async()=>{await clearIdentity();location.reload();}; }
-function setup(){ $("setup").classList.add("active"); styleCaptcha(); $("to-captcha").onclick=()=>{const u=$("username").value.trim();if(!u){$("setuperr").textContent="pick a username";return;}$("step-user").hidden=true;$("step-captcha").hidden=false;loadCaptcha();}; if($("import-id")&&$("import-file")){$("import-id").onclick=()=>$("import-file").click();$("import-file").onchange=()=>{const f=$("import-file").files[0];if(f)restoreFromFile(f);$("import-file").value="";};} const cr=$("captcha-refresh");if(cr)cr.remove(); $("create").onclick=create; $("username").onkeydown=e=>{if(e.key==="Enter")$("to-captcha").click();}; }
+
+function equalizeSetupButtons(){
+  const norm = x => (x||"").replace(/\s+/g," ").trim().toLowerCase();
+  const btns = [...document.querySelectorAll("button")];
+  const cont = document.getElementById("to-captcha") || btns.find(b=>/continue/.test(norm(b.textContent)));
+  const imp = document.getElementById("import-id") || btns.find(b=>/restore|import/.test(norm(b.textContent)) && b!==cont);
+  if(!cont || !imp){ console.warn("[setup] buttons not found", {cont:!!cont, imp:!!imp, labels:btns.map(b=>b.textContent.trim())}); return; }
+  const match = () => { const cs=getComputedStyle(cont);
+    imp.style.boxSizing="border-box";
+    imp.style.width=cs.width; imp.style.height=cs.height;
+    imp.style.padding=cs.padding; imp.style.fontSize=cs.fontSize;
+    imp.style.fontFamily=cs.fontFamily; imp.style.fontWeight=cs.fontWeight;
+    imp.style.lineHeight=cs.lineHeight; imp.style.borderRadius=cs.borderRadius;
+    imp.style.borderWidth=cs.borderWidth; imp.style.borderStyle=cs.borderStyle; };
+  match();
+  if(cont.parentElement === imp.parentElement){
+    const par=cont.parentElement;
+    const row=document.createElement("div");
+    row.style.display="flex"; row.style.gap="12px"; row.style.alignItems="stretch";
+    par.insertBefore(row, cont); row.appendChild(cont); row.appendChild(imp);
+    cont.style.flex="1 1 0"; imp.style.flex="1 1 0"; cont.style.margin="0"; imp.style.margin="0";
+    cont.style.width=""; imp.style.width="";
+  } else {
+    cont.style.margin="6px"; imp.style.margin="6px";
+  }
+  addEventListener("resize", match, { passive:true });
+}
+
+function setup(){ $("setup").classList.add("active"); styleCaptcha(); $("to-captcha").onclick=()=>{const u=$("username").value.trim();if(!u){$("setuperr").textContent="pick a username";return;}$("step-user").hidden=true;$("step-captcha").hidden=false;loadCaptcha();}; if($("import-id")&&$("import-file")){$("import-id").onclick=()=>$("import-file").click();$("import-file").onchange=()=>{const f=$("import-file").files[0];if(f)restoreFromFile(f);$("import-file").value="";};} const cr=$("captcha-refresh");if(cr)cr.remove(); $("create").onclick=create; $("username").onkeydown=e=>{if(e.key==="Enter")$("to-captcha").click();}; requestAnimationFrame(equalizeSetupButtons); }
 async function bootUI(){ injectStyle(); if(await load())enterChat(); else setup(); sizeWrap(); }
 export function mount(CC){ ({ $, sleep, tunnel, stage, setBar, log, crash, sizeWrap, b64, onStage, rpc, vf } = CC); ({ isValidIdentity, saveIdentity, loadIdentity, clearIdentity, exportIdentityFile, requestBrowserPersist } = CC.persist); return bootUI(); }
 export function unmount(){ ac.abort(); clearInterval(pollTimer); clearTimeout(captchaTimer); closeMenu(); const m=$("msgs"); if(m)m.replaceChildren(); document.getElementById("cc-extra-style")?.remove(); nodes.clear(); byId.clear(); me=null; lastId=0; }
