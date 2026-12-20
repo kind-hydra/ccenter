@@ -363,7 +363,7 @@ respond(req, 409, json!({"error":"version","expect":st.app_hash}).to_string(), &
 return;
 }
 let since = query_param(&url, "since").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-respond(req, 200, Value::Array(st.chat.since(since)).to_string(), &st);
+respond(req, 200, json!({"msgs": Value::Array(st.chat.since(since)), "deleted": st.chat.deleted_ids()}).to_string(), &st);
 return;
 }
 Method::Get if path.starts_with("/media/") => {
@@ -458,7 +458,7 @@ log::log("attest", &format!("ip={ip} fp={} score={score} hard={hard} v={vh}", if
 respond(req, 200, "{}".into(), &st);
 return;
 }
-Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/rpc") => {}
+Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/delete" | "/rpc") => {}
 _ => {
 respond(req, 404, "{}".into(), &st);
 return;
@@ -659,7 +659,20 @@ _ => json!({"ok": false, "error": "bad data"}),
 }
 }
 }
-_ => json!({"rid": n, "data": {"i": m["i"], "serverTs": now}}),
+"/delete" => {
+            let u = m["user"].as_str().unwrap_or("");
+            if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
+                log::log("auth", &format!("FAIL ip={ip} path={path} user={u}"));
+                json!({"ok": false, "error": "auth"})
+            } else {
+                let id = m["id"].as_u64().unwrap_or(0);
+                match st.chat.delete(u, id) {
+                    Ok(()) => { log::log("delete", &format!("ok ip={ip} user={u} id={id}")); json!({"ok": true}) }
+                    Err(e) => { log::log("delete", &format!("FAIL ip={ip} user={u} id={id} reason={e}")); json!({"ok": false, "error": e}) }
+                }
+            }
+        }
+        _ => json!({"rid": n, "data": {"i": m["i"], "serverTs": now}}),
 };
 reply["rid"] = json!(n);
 match crypto::seal_reply(&st.sk, e, &serde_json::to_vec(&reply).unwrap_or_default()) {
@@ -1050,9 +1063,10 @@ assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "hi", "kind":
 assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "hello room", "media": "", "kind": "text"}))["ok"], true);
 let (st, _, mb) = srv.raw_req("GET", "/messages?since=0&ignored=yes", &[], "");
 assert_eq!(st, 200);
-let msgs: Vec<Value> = serde_json::from_str(&mb).unwrap();
-assert_eq!(msgs.len(), 1);
-assert_eq!(msgs[0]["text"], "hello room");
+let mv: Value = serde_json::from_str(&mb).unwrap();
+        let msgs = mv["msgs"].as_array().unwrap();
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0]["text"], "hello room");
 // /upload MIME downgrade + sanitized filename + headers + traversal rejection
 let (_, csk, _, ubody) = srv.seal_wire(
 "/upload",
@@ -1130,5 +1144,33 @@ let _ = csk;
         assert_eq!(st, 200);
         srv.st.tor_exits.lock().unwrap().clear();
         assert_eq!(srv.raw_req("GET", "/health", &[("X-Forwarded-For", tor_ip)], "").0, 200);
+    }
+
+    #[test]
+    fn http_delete_and_messages_shape() {
+        let srv = TestServer::start("del", false);
+        let (_, _, tok) = srv.get_pow_token();
+        let utok = "a".repeat(64);
+        let (cid, _) = srv.captcha.issue().unwrap();
+        let ans = srv.captcha.answer_for(&cid).unwrap();
+        let (_, csk, _, body) = srv.seal_wire("/register", json!({"user":"alice","token":utok,"cid":cid,"capt":ans}), now_ms(), &tok);
+        assert_eq!(srv.raw_req("POST", "/register", &[], &body).0, 200);
+        let _ = csk;
+        let (_, csk, _, body) = srv.seal_wire("/send", json!({"user":"alice","token":utok,"text":"hi","media":"","kind":"text"}), now_ms(), &tok);
+        let (st, _, rb) = srv.raw_req("POST", "/send", &[], &body);
+        assert_eq!(st, 200);
+        assert_eq!(srv.open_reply(&csk, &rb)["ok"], true);
+        let (_, _, mb) = srv.raw_req("GET", "/messages?since=0", &[], "");
+        let mv: Value = serde_json::from_str(&mb).unwrap();
+        let id = mv["msgs"][0]["id"].as_u64().unwrap();
+        assert!(mv["deleted"].as_array().unwrap().is_empty());
+        let (_, csk, _, body) = srv.seal_wire("/delete", json!({"user":"alice","token":utok,"id":id}), now_ms(), &tok);
+        let (st, _, rb) = srv.raw_req("POST", "/delete", &[], &body);
+        assert_eq!(st, 200);
+        assert_eq!(srv.open_reply(&csk, &rb)["ok"], true);
+        let (_, _, mb) = srv.raw_req("GET", "/messages?since=0", &[], "");
+        let mv: Value = serde_json::from_str(&mb).unwrap();
+        assert!(mv["msgs"].as_array().unwrap().is_empty());
+        assert!(mv["deleted"].as_array().unwrap().iter().any(|x| x.as_u64() == Some(id)));
     }
 }

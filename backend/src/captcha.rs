@@ -49,6 +49,7 @@ impl Captcha {
             None => Err("unknown-or-expired-id"),
         }
     }
+    #[cfg(test)]
     pub fn verify(&self, id: &str, answer: &str) -> bool { self.verify_reason(id, answer).is_ok() }
     #[cfg(test)]
     pub(crate) fn answer_for(&self, id: &str) -> Option<String> { lock(&self.ch).get(id).map(|(t, _)| t.clone()) }
