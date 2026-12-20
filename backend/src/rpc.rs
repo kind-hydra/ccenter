@@ -23,7 +23,7 @@ const SEEN_TTL_MS: i64 = 260_000; // > 2 * REPLAY_WINDOW_MS
 const RATE_STALE_MS: i64 = 3_600_000;
 const REG_WINDOW_MS: i64 = 600_000;
 const REG_MAX: u32 = 5;
-const MAX_BODY_BYTES: u64 = 4_000_000;
+const MAX_BODY_BYTES: u64 = 12_000_000;
 const MAX_MEDIA_BYTES: usize = 2_000_000;
 struct State {
 sk: box_::SecretKey,
@@ -363,7 +363,7 @@ respond(req, 409, json!({"error":"version","expect":st.app_hash}).to_string(), &
 return;
 }
 let since = query_param(&url, "since").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-respond(req, 200, json!({"msgs": Value::Array(st.chat.since(since)), "deleted": st.chat.deleted_ids()}).to_string(), &st);
+respond(req, 200, json!({"msgs": Value::Array(st.chat.since(since)), "deleted": st.chat.deleted_ids(), "updates": st.chat.updates()}).to_string(), &st);
 return;
 }
 Method::Get if path.starts_with("/media/") => {
@@ -458,7 +458,7 @@ log::log("attest", &format!("ip={ip} fp={} score={score} hard={hard} v={vh}", if
 respond(req, 200, "{}".into(), &st);
 return;
 }
-Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/delete" | "/rpc") => {}
+Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/delete" | "/edit" | "/rpc") => {}
 _ => {
 respond(req, 404, "{}".into(), &st);
 return;
@@ -616,7 +616,7 @@ let text = m["text"].as_str().unwrap_or("");
 let media = m["media"].as_str().unwrap_or("");
 let kind = m["kind"].as_str().unwrap_or("text");
 let name = m["name"].as_str().unwrap_or("");
-if text.len() > 16_000 {
+if text.len() > crate::chat::max_text_bytes() {
                     log::log("send", &format!("FAIL ip={ip} user={u} reason=message-too-long"));
                     json!({"ok": false, "error": "message too long"})
 } else if !valid_hex_id(media) {
@@ -659,7 +659,21 @@ _ => json!({"ok": false, "error": "bad data"}),
 }
 }
 }
-"/delete" => {
+"/edit" => {
+            let u = m["user"].as_str().unwrap_or("");
+            if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
+                log::log("auth", &format!("FAIL ip={ip} path={path} user={u}"));
+                json!({"ok": false, "error": "auth"})
+            } else {
+                let id = m["id"].as_u64().unwrap_or(0);
+                let text = m["text"].as_str().unwrap_or("");
+                match st.chat.edit(u, id, text) {
+                    Ok(()) => { log::log("edit", &format!("ok ip={ip} user={u} id={id} bytes={}", text.len())); json!({"ok": true, "msg": st.chat.get(id)}) }
+                    Err(e) => { log::log("edit", &format!("FAIL ip={ip} user={u} id={id} reason={e}")); json!({"ok": false, "error": e}) }
+                }
+            }
+        }
+        "/delete" => {
             let u = m["user"].as_str().unwrap_or("");
             if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
                 log::log("auth", &format!("FAIL ip={ip} path={path} user={u}"));
@@ -1057,7 +1071,7 @@ assert_eq!(st, 200);
 srv.open_reply(&csk, &rb)
 };
 assert_eq!(send(json!({"user": "alice", "token": "e".repeat(64), "text": "hi"}))["error"], "auth");
-assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "x".repeat(16_001)}))["error"], "message too long");
+assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "x".repeat(crate::chat::max_text_bytes() + 1)}))["error"], "message too long");
 assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "", "media": "../bad"}))["error"], "bad media id");
 assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "hi", "kind": "html"}))["error"], "bad kind");
 assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "hello room", "media": "", "kind": "text"}))["ok"], true);

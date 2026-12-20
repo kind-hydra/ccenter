@@ -36,6 +36,17 @@ s.textContent = `#captcha-img{width:100%;height:auto;display:block;border-radius
 .filechip .fname{font-weight:600;word-break:break-all}
 .filechip .fext{font-size:11px;text-transform:uppercase;background:#eaeef2;border-radius:4px;padding:1px 5px;color:#57606a}
 .msg .deleted{font-style:italic;color:#9aa0a6;opacity:.75}
+.ctx{position:fixed;z-index:99;background:#fff;border:1px solid #d0d7de;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:4px;display:flex;flex-direction:column;min-width:130px}
+.ctx button{background:none;border:none;text-align:left;padding:7px 10px;border-radius:6px;cursor:pointer;font:inherit}
+.ctx button:hover{background:#f0f3f6}
+.hist-ov{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:100;display:flex;align-items:center;justify-content:center}
+.hist{background:#fff;border-radius:10px;max-width:560px;width:92%;max-height:75vh;overflow:auto;padding:14px}
+.hist h3{margin:0 0 8px}
+.hist-v{border-top:1px solid #eaeef2;padding:8px 0}
+.hist-v.cur{background:#f6f8fa}
+.hist-v .t{font-size:11px;color:#57606a;display:block;margin-bottom:4px}
+.hist-v div{white-space:pre-wrap;word-break:break-word}
+.editor{width:100%;min-height:70px;font:inherit;box-sizing:border-box}
 .msg .deleted.img{background:#e6e6e6;padding:10px;border-radius:6px;display:inline-block}`;
 document.head.appendChild(s);
 }
@@ -137,6 +148,16 @@ $("setuperr").textContent = "could not read identity file";
 }
 }
 const MEDIA_ID_RE = /^[0-9a-f]{1,64}$/i;
+const MAX_TEXT_BYTES = 1024 * 1024;
+const byId = new Map();
+let menuEl = null;
+function closeMenu(){ if (menuEl){ menuEl.remove(); menuEl = null; } }
+addEventListener("click", closeMenu);
+addEventListener("contextmenu", e => { if (!e.target.closest(".msg")) closeMenu(); });
+function showMenu(x, y, items){ closeMenu(); menuEl = document.createElement("div"); menuEl.className = "ctx"; menuEl.style.left = Math.min(x, innerWidth - 150) + "px"; menuEl.style.top = Math.min(y, innerHeight - 40 * items.length) + "px"; for (const [label, fn] of items){ const b = document.createElement("button"); b.textContent = label; b.onclick = ev => { ev.stopPropagation(); closeMenu(); fn(); }; menuEl.appendChild(b); } document.body.appendChild(menuEl); }
+function showHistory(id){ const m = byId.get(id); if (!m) return; const ov = document.createElement("div"); ov.className = "hist-ov"; const box = document.createElement("div"); box.className = "hist"; const h = document.createElement("h3"); h.textContent = "Edit history"; box.appendChild(h); const vers = [{ text: m.text, ts: m.edit_ts || m.ts, cur: true }, ...(m.history || []).slice().reverse()]; for (const v of vers){ const d = document.createElement("div"); d.className = "hist-v" + (v.cur ? " cur" : ""); const t = document.createElement("span"); t.className = "t"; t.textContent = new Date(v.ts).toLocaleString() + (v.cur ? " (current)" : ""); const x = document.createElement("div"); x.textContent = v.text; d.append(t, x); box.appendChild(d); } const c = document.createElement("button"); c.textContent = "close"; c.onclick = () => ov.remove(); box.appendChild(c); ov.appendChild(box); ov.onclick = e => { if (e.target === ov) ov.remove(); }; document.body.appendChild(ov); }
+function applyUpdate(m){ if (!m || m.id == null) return; byId.set(m.id, m); const old = nodes.get(m.id); const fresh = buildMsg(m); if (old) old.replaceWith(fresh); else { $("msgs").appendChild(fresh); } nodes.set(m.id, fresh); }
+function startEdit(id){ const m = byId.get(id); const node = nodes.get(id); if (!m || !node) return; const body = node.querySelector(".body") || node.appendChild(document.createElement("div")); const ta = document.createElement("textarea"); ta.className = "editor"; ta.value = m.text; const bar = document.createElement("div"); const save = document.createElement("button"); save.textContent = "save"; const cancel = document.createElement("button"); cancel.textContent = "cancel"; bar.append(save, cancel); body.replaceChildren(ta, bar); cancel.onclick = () => applyUpdate(m); save.onclick = async () => { const text = ta.value; if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES){ $("pending").textContent = "message too large (max 1 MiB)"; return; } save.disabled = true; try { const r = await rpc("/edit", { user: me.user, token: me.token, id, text }); if (r.ok) applyUpdate(r.msg || { ...m, text, edited: true, edit_ts: Date.now(), history: [...(m.history || []), { text: m.text, ts: m.edit_ts || m.ts }] }); else { $("pending").textContent = r.error || "edit failed"; applyUpdate(m); } } catch (e){ $("pending").textContent = e.message; applyUpdate(m); } }; }
 const badgeSvg = (bg, label, fg = "#fff", fs = 8) => `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="${bg}"/><text x="12" y="15.5" text-anchor="middle" font-family="ui-sans-serif,system-ui,Segoe UI,Roboto,Arial,sans-serif" font-size="${fs}" font-weight="700" fill="${fg}">${label}</text></svg>`;
 const docSvg = (accent, inner) => `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M6 2h8l4 4v16H6z" fill="#f6f8fa" stroke="${accent}" stroke-width="1.3"/><path d="M14 2v4h4" fill="none" stroke="${accent}" stroke-width="1.3"/>${inner}</svg>`;
 const docLines = a => `<g stroke="${a}" stroke-width="1.2" stroke-linecap="round"><line x1="9" y1="11" x2="15" y2="11"/><line x1="9" y1="14" x2="15" y2="14"/><line x1="9" y1="17" x2="13" y2="17"/></g>`;
@@ -200,15 +221,16 @@ t.className = "deleted" + (wasImage ? " img" : "");
 t.textContent = "deleted";
 d.appendChild(t);
 }
-function render(m) {
-if (nodes.has(m.id)) return;
+function buildMsg(m) {
+byId.set(m.id, m);
 const d = document.createElement("div");
 d.className = "msg" + (m.user === me?.user ? " me" : "");
 d.dataset.id = m.id; d.dataset.kind = m.kind || "";
 const u = document.createElement("span"); u.className = "u"; u.textContent = m.user;
 const t = document.createElement("span"); t.className = "t"; t.textContent = new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 d.append(u, t);
-if (m.user === me?.user) { const del = document.createElement("button"); del.className = "del"; del.textContent = "🗑"; del.title = "delete message"; del.onclick = () => deleteMsg(m.id); d.appendChild(del); }
+if (m.edited) { const ed = document.createElement("span"); ed.className = "t"; ed.textContent = "(edited)"; d.appendChild(ed); }
+d.addEventListener("contextmenu", e => { e.preventDefault(); const items = []; if (m.user === me?.user){ items.push(["Edit", () => startEdit(m.id)]); items.push(["Delete", () => deleteMsg(m.id)]); } if ((m.history || []).length) items.push(["History", () => showHistory(m.id)]); if (items.length) showMenu(e.clientX, e.clientY, items); });
 if (m.text) { const x = document.createElement("div"); x.className = "body"; x.textContent = m.text; d.appendChild(x); }
 if (m.media && MEDIA_ID_RE.test(m.media)) {
 const url = tunnel + "/media/" + m.media; let el;
@@ -226,9 +248,9 @@ if (name) { const ext = (name.split(".").pop() || "").toLowerCase(); if (ext && 
 }
 d.appendChild(el);
 }
-nodes.set(m.id, d);
-$("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight;
+return d;
 }
+function render(m){ if (nodes.has(m.id)) return; const d = buildMsg(m); nodes.set(m.id, d); $("msgs").appendChild(d); $("msgs").scrollTop = $("msgs").scrollHeight; }
 async function deleteMsg(id) {
 try { const r = await rpc("/delete", { user: me.user, token: me.token, id }); if (r.ok) tombstone(id); else $("pending").textContent = r.error || "delete failed"; }
 catch (e) { $("pending").textContent = e.message; }
@@ -241,9 +263,10 @@ if (!res.ok) return;
 const data = await res.json();
 for (const m of (data.msgs || [])) { render(m); lastId = Math.max(lastId, m.id); }
 for (const id of (data.deleted || [])) tombstone(id);
+for (const m of (data.updates || [])) applyUpdate(m);
 } catch (_) {}
 }
-async function send(text, media = "", kind = "text", name = "") { if (!text && !media) return; const payload = { user: me.user, token: me.token, text, media, kind }; if (name) payload.name = name; const r = await rpc("/send", payload); if (!r.ok) { $("pending").textContent = r.error === "auth" ? "auth failed — logout & recreate" : (r.error || "send failed"); return; } $("pending").textContent = "queued (3 / 3s)"; setTimeout(() => $("pending").textContent = "", 1200); }
+async function send(text, media = "", kind = "text", name = "") { if (!text && !media) return; if (new TextEncoder().encode(text).length > MAX_TEXT_BYTES){ $("pending").textContent = "message too large (max 1 MiB)"; return; } const payload = { user: me.user, token: me.token, text, media, kind }; if (name) payload.name = name; const r = await rpc("/send", payload); if (!r.ok) { $("pending").textContent = r.error === "auth" ? "auth failed — logout & recreate" : (r.error || "send failed"); return; } $("pending").textContent = "queued (3 / 3s)"; setTimeout(() => $("pending").textContent = "", 1200); }
 async function upload(file, kind) { if (file.size > 1_500_000) { $("pending").textContent = "file too large (max 1.5MB)"; return null; } const r = await rpc("/upload", { user: me.user, token: me.token, data: b64(await file.arrayBuffer()), mime: file.type || "application/octet-stream", name: file.name || "", kind }); if (!r.ok) { $("pending").textContent = r.error || "upload failed"; return null; } return { media: r.media, name: r.name || file.name || "" }; }
 let rec, chunks = [];
 async function mic() { if (rec && rec.state === "recording") { rec.stop(); return; } try { const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); rec = new MediaRecorder(stream); chunks = []; $("mic").classList.add("rec"); rec.ondataavailable = e => chunks.push(e.data); rec.onstop = async () => { $("mic").classList.remove("rec"); stream.getTracks().forEach(t => t.stop()); const blob = new Blob(chunks, { type: "audio/webm" }); const up = await upload(blob, "voice"); if (up) send("", up.media, "voice", up.name); }; rec.start(); } catch (_) { $("pending").textContent = "mic denied"; } }
