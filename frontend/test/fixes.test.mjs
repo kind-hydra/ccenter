@@ -181,3 +181,11 @@ test("ui: file chip downloads via blob (cross-origin safe)", () => {
   assert.match(main, /closest\("a\.filechip"\)/);
   assert.match(main, /URL\.createObjectURL\(blob\)/);
 });
+
+// cc-anim-update-tests
+test("reconcile: replacement node does not replay entry animation", () => {
+  assert.match(main, /real\.style\.animation="none";p\.node\.replaceWith\(real\)/);
+});
+test("poll: unchanged updates are not re-applied (no per-second media rebuild)", () => {
+  assert.match(main, /prev\.edit_ts===m\.edit_ts&&prev\.text===m\.text\)continue;applyUpdate/);
+});
