@@ -77,9 +77,7 @@ test("secure protocol: secretbox+beforenm interoperates with crypto_box_open_eas
   assert.throws(() => sodium.crypto_secretbox_open_easy(tampered, nonce, sharedS));
 });
 test("pow: client hash/leading-zero logic is deterministic and monotone", async t => {
-  let sodium;
-  try { sodium = (await import("libsodium-wrappers")).default; await sodium.ready; }
-  catch { return t.skip("libsodium not installed"); }
+  const sodium = await loadSodium(); if (!sodium) return t.skip("libsodium not installed — run: cd frontend && npm ci");
   const ch = sodium.from_hex("ab".repeat(16));
   const buf = new Uint8Array(ch.length + 4); buf.set(ch);
   const dv = new DataView(buf.buffer);
