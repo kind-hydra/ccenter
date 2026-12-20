@@ -503,7 +503,7 @@ log::log("attest", &format!("ip={ip} fp={} score={score} hard={hard} v={vh}", if
 respond(req, 200, "{}".into(), &st);
 return;
 }
-Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/delete" | "/edit" | "/bootstrap" | "/rpc") => {}
+Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/delete" | "/edit" | "/bootstrap" | "/auth" | "/rpc") => {}
 _ => {
 respond(req, 404, "{}".into(), &st);
 return;
@@ -719,6 +719,15 @@ _ => json!({"ok": false, "error": "bad data"}),
             }
         }
         "/bootstrap" => json!({"core": core_version(), "main": main_hash(), "main_hash": main_hash()}),
+        "/auth" => {
+            let u = m["user"].as_str().unwrap_or("");
+            if st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
+                json!({"ok": true})
+            } else {
+                log::log("auth", &format!("restore-check FAIL ip={ip} user={u}"));
+                json!({"ok": false, "error": "auth"})
+            }
+        }
         "/delete" => {
             let u = m["user"].as_str().unwrap_or("");
             if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
@@ -1317,5 +1326,25 @@ let _ = csk;
         crate::crypto::init();
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(sha256_hex(b"").len(), 64);
+    }
+
+    #[test]
+    fn http_auth_endpoint_verifies_token() {
+        let srv = TestServer::start("auth", false);
+        let (_, _, tok) = srv.get_pow_token();
+        let utok = "c".repeat(64);
+        let (cid, _) = srv.captcha.issue().unwrap();
+        let ans = srv.captcha.answer_for(&cid).unwrap();
+        let (_, csk, _, body) = srv.seal_wire("/register", json!({"user":"alice","token":utok,"cid":cid,"capt":ans}), now_ms(), &tok);
+        assert_eq!(srv.raw_req("POST", "/register", &[], &body).0, 200);
+        let _ = csk;
+        let (_, csk, _, body) = srv.seal_wire("/auth", json!({"user":"alice","token":utok}), now_ms(), &tok);
+        let (st, _, rb) = srv.raw_req("POST", "/auth", &[], &body);
+        assert_eq!(st, 200);
+        assert_eq!(srv.open_reply(&csk, &rb)["ok"], true);
+        let (_, csk, _, body) = srv.seal_wire("/auth", json!({"user":"alice","token":"d".repeat(64)}), now_ms(), &tok);
+        let (st, _, rb) = srv.raw_req("POST", "/auth", &[], &body);
+        assert_eq!(st, 200);
+        assert_eq!(srv.open_reply(&csk, &rb)["ok"], false);
     }
 }
