@@ -1,4 +1,4 @@
-use crate::{captcha::Captcha, chat::Chat, crypto, log};
+use crate::{captcha::Captcha, chat::Chat, config, crypto, log};
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
@@ -7,7 +7,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
 use std::time::Duration;
 use std::io::Read;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use serde::de::DeserializeOwned;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Response, Server};
@@ -194,53 +195,69 @@ captcha,
         tor_exits: Mutex::new(HashSet::new()),
     })
 }
-fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>) -> Result<()> {
-let server = Server::from_listener(listener, None).map_err(|e| anyhow::anyhow!("server: {e}"))?;
-let queue: Arc<(Mutex<VecDeque<tiny_http::Request>>, Condvar)> =
-Arc::new((Mutex::new(VecDeque::new()), Condvar::new()));
-for _ in 0..MAX_WORKERS {
-let q = queue.clone();
-let s = st.clone();
-std::thread::spawn(move || loop {
-let req = {
-let mut guard = lock(&q.0);
-while guard.is_empty() {
-guard = q.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>, handoff: Arc<Handoff>) -> Result<()> {
+    let server = Server::from_listener(listener, None).map_err(|e| anyhow::anyhow!("server: {e}"))?;
+    let queue: Arc<(Mutex<VecDeque<tiny_http::Request>>, Condvar)> = Arc::new((Mutex::new(VecDeque::new()), Condvar::new()));
+    let active = Arc::new(AtomicUsize::new(0));
+    for _ in 0..MAX_WORKERS {
+        let q = queue.clone(); let s = st.clone(); let a = active.clone();
+        std::thread::spawn(move || loop {
+            let req = {
+                let mut guard = lock(&q.0);
+                while guard.is_empty() { guard = q.1.wait(guard).unwrap_or_else(|e| e.into_inner()); }
+                guard.pop_front()
+            };
+            if let Some(r) = req { handle(r, s.clone()); a.fetch_sub(1, SeqCst); }
+        });
+    }
+    let mut drained = false;
+    loop {
+        if handoff.request.load(SeqCst) {
+            if !drained {
+                let deadline = now_ms() + 5000;
+                while active.load(SeqCst) > 0 && now_ms() < deadline { std::thread::sleep(std::time::Duration::from_millis(20)); }
+                let rules = crate::memory::rules();
+                let pkg = crate::memory::sanitize(capture_package(&st), &rules);
+                match crate::memory::save(&config::state_path("memory.pkg"), &pkg) {
+                    Ok(_) => log::log("mem", &format!("handoff package ready (sanitize rules={})", rules.len())),
+                    Err(e) => log::log("mem", &format!("package save failed: {e}")),
+                }
+                handoff.ready.store(true, SeqCst);
+                drained = true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            continue;
+        }
+        drained = false;
+        match server.try_recv() {
+            Ok(Some(req)) => {
+                let mut guard = lock(&queue.0);
+                if guard.len() >= MAX_QUEUE { drop(guard); respond(req, 503, r#"{"error":"busy"}"#.into(), &st); continue; }
+                active.fetch_add(1, SeqCst);
+                guard.push_back(req);
+                queue.1.notify_one();
+            }
+            Ok(None) | Err(_) => std::thread::sleep(std::time::Duration::from_millis(2)),
+        }
+    }
+    Ok(())
 }
-guard.pop_front()
-};
-if let Some(r) = req {
-handle(r, s.clone());
-}
-});
-}
-for req in server.incoming_requests() {
-let mut guard = lock(&queue.0);
-if guard.len() >= MAX_QUEUE {
-drop(guard);
-respond(req, 503, "{\"error\":\"busy\"}".into(), &st);
-continue;
-}
-guard.push_back(req);
-queue.1.notify_one();
-}
-Ok(())
-}
-pub fn serve(listener: std::net::TcpListener, origin: String, sk: box_::SecretKey, app_hash: String, shutdown: Arc<AtomicBool>) -> Result<()> {
-log::log("rpc", &format!("listening on http://127.0.0.1 (app hash {app_hash})"));
-let chat = Arc::new(Chat::new());
-{
-let c = chat.clone();
-std::thread::spawn(move || loop {
-c.flush();
-std::thread::sleep(std::time::Duration::from_millis(200));
-});
-}
-let trust_cf = std::env::var("TUNNEL").map(|v| v == "cf").unwrap_or(false);
-let st = make_state(origin, sk, trust_cf, chat, Arc::new(Captcha::new()), app_hash, shutdown);
+pub fn serve(listener: std::net::TcpListener, origin: String, sk: box_::SecretKey, app_hash: String, shutdown: Arc<AtomicBool>, handoff: Arc<Handoff>) -> Result<()> {
+    log::log("rpc", &format!("listening on http://127.0.0.1 (app hash {app_hash})"));
+    let chat = Arc::new(Chat::new());
+    { let c = chat.clone(); std::thread::spawn(move || loop { c.flush(); std::thread::sleep(std::time::Duration::from_millis(200)); }); }
+    let trust_cf = std::env::var("TUNNEL").map(|v| v == "cf").unwrap_or(false);
+    let st = make_state(origin, sk, trust_cf, chat, Arc::new(Captcha::new()), app_hash, shutdown);
     spawn_tor_refresh(st.clone());
-serve_with_state(listener, st)
+    let pkg_path = config::state_path("memory.pkg");
+    if let Some(pkg) = crate::memory::load(&pkg_path) {
+        restore_package(&st, &pkg);
+        let _ = std::fs::remove_file(&pkg_path);
+        log::log("mem", "memory package loaded — resumed prior state");
+    }
+    serve_with_state(listener, st, handoff)
 }
+
 fn spawn_tor_refresh(st: Arc<State>) {
     std::thread::spawn(move || loop {
         match ureq::get("https://check.torproject.org/torbulkexitlist")
@@ -249,8 +266,7 @@ fn spawn_tor_refresh(st: Arc<State>) {
         {
             Ok(r) => match r.into_string() {
                 Ok(body) => {
-                    let set: HashSet<IpAddr> =
-                        body.lines().filter_map(|l| l.trim().parse().ok()).collect();
+                    let set: HashSet<IpAddr> = body.lines().filter_map(|l| l.trim().parse().ok()).collect();
                     if set.is_empty() {
                         log::log("tor", "exit list empty — keeping previous");
                     } else {
@@ -694,6 +710,47 @@ Ok((n2, c2)) => respond(req, 200, json!({"n": n2, "c": c2}).to_string(), &st),
 Err(_) => respond(req, 400, "{}".into(), &st),
 }
 }
+
+/// Cross-thread reload handoff signal (TUI requests, rpc drains+captures+readies).
+pub struct Handoff {
+    pub request: AtomicBool,
+    pub ready: AtomicBool,
+}
+impl Handoff {
+    pub fn new() -> Self { Self { request: AtomicBool::new(false), ready: AtomicBool::new(false) } }
+}
+fn capture_package(st: &State) -> Value {
+    json!({
+        "pow": lock(&st.pow).clone(),
+        "tokens": lock(&st.tokens).clone(),
+        "seen": lock(&st.seen).clone(),
+        "rate": lock(&st.rate).clone(),
+        "pub_rate": lock(&st.pub_rate).clone(),
+        "capt_rate": lock(&st.capt_rate).clone(),
+        "tok_rate": lock(&st.tok_rate).clone(),
+        "reg_rate": lock(&st.reg_rate).clone(),
+        "captcha": st.captcha.export(),
+        "chat": st.chat.export_volatile(),
+    })
+}
+fn restore_map<T: DeserializeOwned>(pkg: &Value, key: &str, m: &Mutex<HashMap<String, T>>) {
+    if let Some(v) = pkg.get(key) {
+        if let Ok(map) = serde_json::from_value::<HashMap<String, T>>(v.clone()) { *lock(m) = map; }
+    }
+}
+fn restore_package(st: &State, pkg: &Value) {
+    restore_map(pkg, "pow", &st.pow);
+    restore_map(pkg, "tokens", &st.tokens);
+    restore_map(pkg, "seen", &st.seen);
+    restore_map(pkg, "rate", &st.rate);
+    restore_map(pkg, "pub_rate", &st.pub_rate);
+    restore_map(pkg, "capt_rate", &st.capt_rate);
+    restore_map(pkg, "tok_rate", &st.tok_rate);
+    restore_map(pkg, "reg_rate", &st.reg_rate);
+    if let Some(c) = pkg.get("captcha") { st.captcha.import(c); }
+    if let Some(c) = pkg.get("chat") { st.chat.import_volatile(c); }
+}
+
 #[cfg(test)]
 mod tests {
 use super::*;
@@ -741,7 +798,7 @@ let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 let addr = listener.local_addr().unwrap();
 let st_keep = st.clone();
         std::thread::spawn(move || {
-            let _ = serve_with_state(listener, st);
+            let _ = serve_with_state(listener, st, Arc::new(Handoff::new()));
         });
 Self { addr, server_pk, captcha, app_hash, shutdown, st: st_keep, _dir: dir }
 }
@@ -1186,5 +1243,27 @@ let _ = csk;
         let mv: Value = serde_json::from_str(&mb).unwrap();
         assert!(mv["msgs"].as_array().unwrap().is_empty());
         assert!(mv["deleted"].as_array().unwrap().iter().any(|x| x.as_u64() == Some(id)));
+    }
+
+    #[test]
+    fn memory_package_round_trip_preserves_volatile_state() {
+        crypto::init();
+        let td = TempDir::new("mem");
+        let mk = || make_state("https://x.github.io".into(), box_::gen_keypair().1, false,
+            Arc::new(Chat::with_dir(td.0.clone(), false)), Arc::new(Captcha::new()),
+            "abcdabcdabcdabcd".into(), Arc::new(AtomicBool::new(false)));
+        let st = mk();
+        lock(&st.tokens).insert("tok123".into(), now_ms() + 900_000);
+        lock(&st.seen).insert("nonce1".into(), now_ms() + 260_000);
+        let pkg = capture_package(&st);
+        let st2 = mk();
+        restore_package(&st2, &pkg);
+        assert!(lock(&st2.tokens).contains_key("tok123"));
+        assert!(lock(&st2.seen).contains_key("nonce1"));
+        let scrubbed = crate::memory::sanitize(pkg, &["tokens".into()]);
+        let st3 = mk();
+        restore_package(&st3, &scrubbed);
+        assert!(!lock(&st3.tokens).contains_key("tok123"));
+        assert!(lock(&st3.seen).contains_key("nonce1"));
     }
 }

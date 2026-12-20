@@ -240,6 +240,29 @@ impl Chat {
         let m = lock(&self.messages);
         ids.iter().filter_map(|id| m.iter().find(|x| x["id"].as_u64() == Some(*id)).cloned()).collect()
     }
+    /// Volatile (non-persisted) state for the reload memory package.
+    pub fn export_volatile(&self) -> Value {
+        json!({
+            "queues": lock(&self.queues).clone(),
+            "next_allowed": lock(&self.next_allowed).clone(),
+            "burst": lock(&self.burst).clone(),
+            "act_queues": lock(&self.act_queues).clone(),
+            "act_next": lock(&self.act_next).clone(),
+            "act_burst": lock(&self.act_burst).clone(),
+            "deleted": lock(&self.deleted).clone(),
+            "edited": lock(&self.edited).clone(),
+        })
+    }
+    pub fn import_volatile(&self, v: &Value) {
+        if let Ok(x) = serde_json::from_value(v["queues"].clone()) { *lock(&self.queues) = x; }
+        if let Ok(x) = serde_json::from_value(v["next_allowed"].clone()) { *lock(&self.next_allowed) = x; }
+        if let Ok(x) = serde_json::from_value(v["burst"].clone()) { *lock(&self.burst) = x; }
+        if let Ok(x) = serde_json::from_value(v["act_queues"].clone()) { *lock(&self.act_queues) = x; }
+        if let Ok(x) = serde_json::from_value(v["act_next"].clone()) { *lock(&self.act_next) = x; }
+        if let Ok(x) = serde_json::from_value(v["act_burst"].clone()) { *lock(&self.act_burst) = x; }
+        if let Ok(x) = serde_json::from_value(v["deleted"].clone()) { *lock(&self.deleted) = x; }
+        if let Ok(x) = serde_json::from_value(v["edited"].clone()) { *lock(&self.edited) = x; }
+    }
     #[cfg(test)]
     pub fn store_media(&self, mime: &str, bytes: Vec<u8>) -> String { self.store_media_with_name(mime, "", bytes) }
     pub fn store_media_with_name(&self, mime: &str, name: &str, bytes: Vec<u8>) -> String {

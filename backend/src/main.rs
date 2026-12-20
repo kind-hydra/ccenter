@@ -1,4 +1,4 @@
-mod config; mod crypto; mod log; mod chat; mod captcha; mod security; mod rpc; mod tui; mod tunnel;
+mod config; mod crypto; mod log; mod chat; mod captcha; mod security; mod rpc; mod tui; mod tunnel; mod memory;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use config::Config;
@@ -45,6 +45,7 @@ fn run(cfg: Config) -> Result<()> {
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });
     let shared: SharedChild = Arc::new(Mutex::new(None));
     let shutdown = Arc::new(AtomicBool::new(false));
+    let handoff = Arc::new(rpc::Handoff::new());
     let listener = match std::env::var("CCENTER_LISTEN_FD") {
         Ok(raw) => {
             let fd = parse_listen_fd(&raw)?;
@@ -58,11 +59,11 @@ fn run(cfg: Config) -> Result<()> {
     let listen_fd = std::os::unix::io::AsRawFd::as_raw_fd(&listener);
     let app_hash = config::app_hash();
     log::log("sys", &format!("build hash: {app_hash}"));
-    { let origin = cfg.origin(); let sh = shutdown.clone();
-      std::thread::spawn(move || { if let Err(e) = rpc::serve(listener, origin, sk, app_hash, sh) { log::log("fail", &format!("rpc: {e}")); } }); }
+    { let origin = cfg.origin(); let sh = shutdown.clone(); let ho = handoff.clone();
+      std::thread::spawn(move || { if let Err(e) = rpc::serve(listener, origin, sk, app_hash, sh, ho) { log::log("fail", &format!("rpc: {e}")); } }); }
     tunnel::run(cfg.port, shared.clone(), shutdown.clone(), gh, cfg.site());
     log::log("sys", "console ready — 'help' for commands, Esc/Ctrl+C to quit");
-    tui::run(shutdown.clone(), shared.clone(), cfg.port, listen_fd)?;
+    tui::run(shutdown.clone(), shared.clone(), cfg.port, listen_fd, handoff.clone())?;
     shutdown.store(true, SeqCst);
     // Give polling clients a brief grace window to observe X-Server-Shutdown: 1 and reload.
     std::thread::sleep(std::time::Duration::from_millis(1200));

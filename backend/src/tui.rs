@@ -6,7 +6,7 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::sync::{atomic::{AtomicBool, AtomicI32, Ordering::SeqCst}, Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// In-flight `reload` build. cargo runs on a background thread so the TUI keeps
 /// drawing, streaming build logs, and honoring keys while it compiles.
@@ -127,7 +127,7 @@ fn try_exec(listen_fd: i32, shared: &SharedChild, hint: Option<PathBuf>) -> io::
     cmd.exec()
 }
 
-pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd: i32) -> Result<()> {
+pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd: i32, handoff: Arc<crate::rpc::Handoff>) -> Result<()> {
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
@@ -136,6 +136,9 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
     let mut sel = String::from("all");
     let mut alert: Option<(String, String)> = None;
     let mut reload: Option<Arc<Reload>> = None;
+    let mut handoff_pending = false;
+    let mut handoff_deadline = Instant::now();
+    let mut pending_exe: Option<std::path::PathBuf> = None;
     let res = loop {
         if shutdown.load(SeqCst) { break Ok(()); }
         // Finish a background reload without ever blocking the draw loop.
@@ -148,17 +151,26 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
         if let Some((fin, ok, cancelled, exe_hint)) = st {
             if fin {
                 if ok {
-                    let err = try_exec(listen_fd, &shared, exe_hint);
-                    // exec failed: restore the terminal and keep running.
-                    let _ = enable_raw_mode();
-                    let _ = execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture);
-                    let _ = term.clear();
-                    log::log("fail", &format!("exec failed: {err}"));
+                    pending_exe = exe_hint;
+                    handoff.request.store(true, SeqCst);
+                    handoff_pending = true;
+                    handoff_deadline = Instant::now() + Duration::from_secs(7);
+                    log::log("sys", "draining requests (<=5s) then handing off memory…");
                 } else if !cancelled {
                     log::log("fail", "reload build failed — staying on current binary");
                 }
                 reload = None;
             }
+        }
+        if handoff_pending && (handoff.ready.load(SeqCst) || Instant::now() >= handoff_deadline) {
+            handoff_pending = false;
+            let err = try_exec(listen_fd, &shared, pending_exe.take());
+            let _ = enable_raw_mode();
+            let _ = execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture);
+            let _ = term.clear();
+            handoff.request.store(false, SeqCst);
+            handoff.ready.store(false, SeqCst);
+            log::log("fail", &format!("exec failed: {err}"));
         }
         if let Some(a) = log::take_alert() { alert = Some(a); }
         let entries = log::snapshot();

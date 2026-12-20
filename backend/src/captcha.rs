@@ -51,6 +51,11 @@ impl Captcha {
     }
     #[cfg(test)]
     pub fn verify(&self, id: &str, answer: &str) -> bool { self.verify_reason(id, answer).is_ok() }
+    /// Live challenges for the reload memory package.
+    pub fn export(&self) -> serde_json::Value { serde_json::json!({ "ch": lock(&self.ch).clone() }) }
+    pub fn import(&self, v: &serde_json::Value) {
+        if let Ok(m) = serde_json::from_value::<HashMap<String, (String, i64)>>(v["ch"].clone()) { *lock(&self.ch) = m; }
+    }
     #[cfg(test)]
     pub(crate) fn answer_for(&self, id: &str) -> Option<String> { lock(&self.ch).get(id).map(|(t, _)| t.clone()) }
     #[cfg(test)]
