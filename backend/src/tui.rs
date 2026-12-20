@@ -4,7 +4,8 @@ use crossterm::{event::{self, Event, KeyCode, KeyModifiers, MouseEvent, MouseEve
 use ratatui::{backend::CrosstermBackend, layout::{Constraint, Direction, Layout}, style::{Color, Modifier, Style}, text::{Line, Span}, widgets::{Paragraph, Tabs}, Terminal};
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::sync::{atomic::{AtomicBool, AtomicI32, Ordering::SeqCst}, Arc};
+use std::path::PathBuf;
+use std::sync::{atomic::{AtomicBool, AtomicI32, Ordering::SeqCst}, Arc, Mutex};
 use std::time::Duration;
 
 /// In-flight `reload` build. cargo runs on a background thread so the TUI keeps
@@ -14,6 +15,7 @@ struct Reload {
     success: AtomicBool,
     cancelled: AtomicBool,
     child_pid: AtomicI32,
+    exe: Mutex<Option<PathBuf>>,
 }
 
 fn start_reload() -> Arc<Reload> {
@@ -22,10 +24,11 @@ fn start_reload() -> Arc<Reload> {
         success: AtomicBool::new(false),
         cancelled: AtomicBool::new(false),
         child_pid: AtomicI32::new(0),
+        exe: Mutex::new(None),
     });
     let spawn = std::process::Command::new("cargo")
-        .args(["build", "--release", "--manifest-path", "backend/Cargo.toml"])
-        .stdout(std::process::Stdio::null())
+        .args(["build", "--release", "--manifest-path", "backend/Cargo.toml", "--message-format=json-render-diagnostics"])
+        .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .process_group(0) // own group so cancel kills cargo + its rustc children
         .spawn();
@@ -47,6 +50,24 @@ fn start_reload() -> Arc<Reload> {
             return r;
         }
     };
+    let stdout = child.stdout.take();
+    // stdout carries JSON artifacts; capture the freshly linked executable path.
+    // (current_exe() becomes "…ccenter (deleted)" once cargo relinks the binary.)
+    let rr2 = r.clone();
+    let out_reader = std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader};
+        if let Some(so) = stdout {
+            for line in BufReader::new(so).lines().flatten() {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) {
+                    if v["reason"] == "compiler-artifact" {
+                        if let Some(exe) = v["executable"].as_str() {
+                            *rr2.exe.lock().unwrap_or_else(|e| e.into_inner()) = Some(PathBuf::from(exe));
+                        }
+                    }
+                }
+            }
+        }
+    });
     let rr = r.clone();
     std::thread::spawn(move || {
         use std::io::{BufRead, BufReader};
@@ -59,6 +80,7 @@ fn start_reload() -> Arc<Reload> {
             }
         }
         let ok = matches!(child.wait(), Ok(s) if s.success()) && !rr.cancelled.load(SeqCst);
+        let _ = out_reader.join();
         if ok { log::log("build", "build ok — restarting…"); }
         rr.success.store(ok, SeqCst);
         rr.finished.store(true, SeqCst);
@@ -72,12 +94,32 @@ fn cancel_reload(r: &Reload) {
     if pid > 0 { unsafe { libc::kill(-pid, libc::SIGKILL); } }
 }
 
+/// Pick a path that actually exists: the fresh cargo artifact first, then
+/// current_exe with the " (deleted)" suffix stripped, then known build paths.
+fn resolve_exe(hint: Option<PathBuf>) -> PathBuf {
+    if let Some(p) = hint { if p.exists() { return p; } }
+    if let Ok(p) = std::env::current_exe() {
+        let s = p.to_string_lossy().into_owned();
+        if let Some(clean) = s.strip_suffix(" (deleted)") {
+            let cp = PathBuf::from(clean);
+            if cp.exists() { return cp; }
+        }
+        if p.exists() { return p; }
+    }
+    for cand in ["backend/target/release/ccenter", "target/release/ccenter"] {
+        let pb = PathBuf::from(cand);
+        if pb.exists() { return pb; }
+    }
+    PathBuf::from("backend/target/release/ccenter")
+}
+
 /// Replace the process with the freshly built binary. Only returns on failure.
-fn try_exec(listen_fd: i32, shared: &SharedChild) -> io::Error {
+fn try_exec(listen_fd: i32, shared: &SharedChild, hint: Option<PathBuf>) -> io::Error {
     unsafe { libc::fcntl(listen_fd, libc::F_SETFD, 0); }
-    let exe = std::env::current_exe().unwrap();
+    let exe = resolve_exe(hint);
+    log::log("sys", &format!("exec {}", exe.display()));
     let pid = *shared.lock().unwrap_or_else(|e| e.into_inner());
-    let mut cmd = std::process::Command::new(exe);
+    let mut cmd = std::process::Command::new(&exe);
     cmd.arg("run").env("CCENTER_LISTEN_FD", listen_fd.to_string());
     if let Some(p) = pid { cmd.env("CCENTER_SSH_PID", p.to_string()); }
     let _ = disable_raw_mode();
@@ -97,11 +139,16 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
     let res = loop {
         if shutdown.load(SeqCst) { break Ok(()); }
         // Finish a background reload without ever blocking the draw loop.
-        let st = reload.as_ref().map(|r| (r.finished.load(SeqCst), r.success.load(SeqCst), r.cancelled.load(SeqCst)));
-        if let Some((fin, ok, cancelled)) = st {
+        let st = reload.as_ref().map(|r| (
+            r.finished.load(SeqCst),
+            r.success.load(SeqCst),
+            r.cancelled.load(SeqCst),
+            r.exe.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        ));
+        if let Some((fin, ok, cancelled, exe_hint)) = st {
             if fin {
                 if ok {
-                    let err = try_exec(listen_fd, &shared);
+                    let err = try_exec(listen_fd, &shared, exe_hint);
                     // exec failed: restore the terminal and keep running.
                     let _ = enable_raw_mode();
                     let _ = execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture);
