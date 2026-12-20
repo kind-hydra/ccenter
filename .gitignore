@@ -27,6 +27,9 @@
 
 # --- deployed Pages artifact (regenerable, but Pages serves /docs from main) ---
 !docs/app.js
+!core.version
+!main.js
+!docs/core.js
 !docs/index.html
 !docs/style.css
 !docs/favicon.ico
