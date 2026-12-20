@@ -53,32 +53,39 @@ async function load(){ const acct=await loadIdentity(); if(acct){me=acct;return 
 function enterChat(){ $("setup").classList.remove("active");const _l=$("loader"); if(_l){_l.style.transition="opacity .22s ease";_l.classList.remove("active");}$("app").classList.add("active");$("who").textContent=me.user; sizeWrap(); poll(); pollTimer=setInterval(poll,1000); $("send").onclick=()=>{const t=$("text").value.trim();$("text").value="";send(t).catch(e=>$("pending").textContent=e.message);}; $("text").onkeydown=e=>{if(e.key==="Enter")$("send").click();}; $("attach").onclick=()=>$("file").click(); $("file").onchange=async()=>{const f=$("file").files[0];if(!f)return;const kind=detectKind(f);const up=await upload(f,kind);if(up)send("",up.media,kind,up.name);$("file").value="";}; $("mic").onclick=mic; if($("backup"))$("backup").onclick=()=>{exportIdentityFile(me).then(r=>{if(r!=="cancelled")$("pending").textContent="backup saved";}).catch(()=>{$("pending").textContent="backup failed";});}; $("logout").onclick=async()=>{await clearIdentity();location.reload();}; }
 
 function equalizeSetupButtons(){
-  const norm = x => (x||"").replace(/\s+/g," ").trim().toLowerCase();
-  const btns = [...document.querySelectorAll("button")];
-  const cont = document.getElementById("to-captcha") || btns.find(b=>/continue/.test(norm(b.textContent)));
-  const imp = document.getElementById("import-id") || btns.find(b=>/restore|import/.test(norm(b.textContent)) && b!==cont);
-  if(!cont || !imp){ console.warn("[setup] buttons not found", {cont:!!cont, imp:!!imp, labels:btns.map(b=>b.textContent.trim())}); return; }
-  const match = () => { const cs=getComputedStyle(cont);
-    imp.style.boxSizing="border-box";
-    imp.style.width=cs.width; imp.style.height=cs.height;
-    imp.style.padding=cs.padding; imp.style.fontSize=cs.fontSize;
-    imp.style.fontFamily=cs.fontFamily; imp.style.fontWeight=cs.fontWeight;
-    imp.style.lineHeight=cs.lineHeight; imp.style.borderRadius=cs.borderRadius;
-    imp.style.borderWidth=cs.borderWidth; imp.style.borderStyle=cs.borderStyle; };
-  match();
-  if(cont.parentElement === imp.parentElement){
-    const par=cont.parentElement;
-    const row=document.createElement("div");
-    row.style.display="flex"; row.style.gap="12px"; row.style.alignItems="stretch";
-    par.insertBefore(row, cont); row.appendChild(cont); row.appendChild(imp);
-    cont.style.flex="1 1 0"; imp.style.flex="1 1 0"; cont.style.margin="0"; imp.style.margin="0";
-    cont.style.width=""; imp.style.width="";
-  } else {
-    cont.style.margin="6px"; imp.style.margin="6px";
-  }
-  addEventListener("resize", match, { passive:true });
+const norm = x => (x||"").replace(/\s+/g," ").trim().toLowerCase();
+const btns = [...document.querySelectorAll("button")];
+const cont = document.getElementById("to-captcha") || btns.find(b=>/continue/.test(norm(b.textContent)));
+const imp = document.getElementById("import-id") || btns.find(b=>/restore|import/.test(norm(b.textContent)) && b!==cont);
+if(!cont || !imp){ console.warn("[setup] buttons not found", {cont:!!cont, imp:!!imp}); return; }
+const cs = getComputedStyle(cont);
+const accent = (cs.backgroundColor && cs.backgroundColor!=="rgba(0, 0, 0, 0)" && cs.backgroundColor!=="transparent") ? cs.backgroundColor : cs.color;
+imp.style.border = "1px solid " + accent;
+imp.style.color = accent;
+imp.style.background = "transparent";
+imp.style.borderRadius = cs.borderRadius;
+imp.style.padding = cs.padding;
+imp.style.fontSize = cs.fontSize;
+imp.style.fontFamily = cs.fontFamily;
+imp.style.fontWeight = cs.fontWeight;
+imp.style.lineHeight = cs.lineHeight;
+imp.style.boxSizing = "border-box";
+imp.style.maxWidth = "100%";
+imp.style.minWidth = "0";
+imp.style.whiteSpace = "normal";
+imp.style.overflowWrap = "anywhere";
+imp.style.cursor = "pointer";
+if(cont.parentElement === imp.parentElement){
+const par = cont.parentElement;
+let row = document.getElementById("setup-btn-row");
+if(!row){ row = document.createElement("div"); row.id = "setup-btn-row"; par.insertBefore(row, cont); row.appendChild(cont); row.appendChild(imp); }
+row.style.display = "flex"; row.style.flexWrap = "wrap"; row.style.gap = "12px"; row.style.alignItems = "stretch";
+cont.style.flex = "1 1 160px"; imp.style.flex = "1 1 160px";
+cont.style.margin = "0"; imp.style.margin = "0";
+cont.style.width = ""; imp.style.width = "";
+cont.style.minWidth = "0"; cont.style.boxSizing = "border-box"; cont.style.whiteSpace = "nowrap";
 }
-
+}
 function setup(){ const _l=$("loader"); if(_l){_l.style.transition="opacity .22s ease";_l.classList.remove("active");} $("setup").classList.add("active"); styleCaptcha(); $("to-captcha").onclick=()=>{const u=$("username").value.trim();if(!u){$("setuperr").textContent="pick a username";return;}$("step-user").hidden=true;$("step-captcha").hidden=false;loadCaptcha();}; if($("import-id")&&$("import-file")){$("import-id").onclick=()=>$("import-file").click();$("import-file").onchange=()=>{const f=$("import-file").files[0];if(f)restoreFromFile(f);$("import-file").value="";};} const cr=$("captcha-refresh");if(cr)cr.remove(); $("create").onclick=create; $("username").onkeydown=e=>{if(e.key==="Enter")$("to-captcha").click();}; requestAnimationFrame(equalizeSetupButtons); }
 async function bootUI(){ injectStyle(); if(await load())enterChat(); else setup(); sizeWrap(); }
 export function mount(CC){ ({ $, sleep, tunnel, stage, setBar, log, crash, sizeWrap, b64, onStage, rpc, vf } = CC); ({ isValidIdentity, saveIdentity, loadIdentity, clearIdentity, exportIdentityFile, requestBrowserPersist } = CC.persist); return bootUI(); }
