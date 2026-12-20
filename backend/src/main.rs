@@ -38,8 +38,7 @@ fn parse_listen_fd(raw: &str) -> Result<std::os::unix::io::RawFd> {
     Ok(fd)
 }
 fn run(cfg: Config) -> Result<()> {
-    crypto::init();
-    security::harden()?;
+    crypto::init();security::harden()?;if config::state_path("captcha.off").exists() { log::log("sys", "WRN captcha disabled (captcha.off present)"); }
     log::tail_file("supervisor.log", "supervisor");
     let sk = crypto::load_secret()?;
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });
@@ -48,8 +47,7 @@ fn run(cfg: Config) -> Result<()> {
     let handoff = Arc::new(rpc::Handoff::new());
     let listener = match std::env::var("CCENTER_LISTEN_FD") {
         Ok(raw) => {
-            let fd = parse_listen_fd(&raw)?;
-            unsafe { <std::net::TcpListener as std::os::unix::io::FromRawFd>::from_raw_fd(fd) }
+            let fd = parse_listen_fd(&raw)?;{ let mut s: libc::stat = unsafe { std::mem::zeroed() }; anyhow::ensure!(unsafe { libc::fstat(fd, &mut s) } == 0 && (s.st_mode & libc::S_IFMT) == libc::S_IFSOCK, "CCENTER_LISTEN_FD is not a socket"); }unsafe { <std::net::TcpListener as std::os::unix::io::FromRawFd>::from_raw_fd(fd) }
         }
         Err(_) => std::net::TcpListener::bind((
             "127.0.0.1",
@@ -76,9 +74,7 @@ fn keygen() -> Result<()> {
     std::fs::create_dir_all("keys")?;
     let mut contents = format!("{sk}\n");
     sk.zeroize();
-    let res = std::fs::write("keys/laptop.key", &contents);
-    contents.zeroize();
-    res?;
+    #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let _ = std::fs::set_permissions("keys/laptop.key", std::fs::Permissions::from_mode(0o600)); }let res = (|| -> std::io::Result<()> { use std::io::Write; let mut o = std::fs::OpenOptions::new(); o.write(true).create(true).truncate(true); #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); } let mut f = o.open("keys/laptop.key")?; f.write_all(contents.as_bytes()) })();contents.zeroize();res?;
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions("keys/laptop.key", std::fs::Permissions::from_mode(0o600))?; }
     std::fs::write("frontend/src/pinned.mjs", format!("export const LAPTOP_PUB_B64 = \"{pk}\";\n"))?;
     log::log("ok", "keypair written — rebuild + push the frontend");
@@ -92,7 +88,7 @@ fn doctor(cfg: Config) -> Result<()> {
     check("cloudflared", Command::new("cloudflared").arg("--version").output().map(|o| o.status.success()).unwrap_or(false), "install cloudflared");
     check("gh token", token().is_ok(), "run: gh auth login");
     check("port free", std::net::TcpListener::bind(("127.0.0.1", cfg.port)).is_ok(), "old server holding the port?");
-    check("git remote", Command::new("git").args(["remote", "get-url", "origin"]).output().map(|o| o.status.success()).unwrap_or(false), "git remote add origin …");
+    { use base64::Engine as _; let pin_ok = (|| { let sk = crypto::load_secret().ok()?; let pk = sk.public_key(); let b64 = base64::engine::general_purpose::STANDARD.encode(pk.as_ref()); let pin = std::fs::read_to_string("frontend/src/pinned.mjs").ok()?; Some(pin.contains(&b64)) })().unwrap_or(false); check("pinned key matches laptop.key", pin_ok, "ccenter keygen, then rebuild + push frontend"); }check("git remote", Command::new("git").args(["remote", "get-url", "origin"]).output().map(|o| o.status.success()).unwrap_or(false), "git remote add origin …");
     log::log("sys", &format!("site → {}", cfg.site()));
     Ok(())
 }

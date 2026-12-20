@@ -410,3 +410,23 @@ mod tests {
         assert_eq!(all.last().unwrap()["text"], "last");
     }
 }
+
+pub fn sanitize_filename_strict(name: &str) -> String {
+    let base = sanitize_filename(name);
+    let s: String = base.chars().filter(|c| !c.is_control() && *c != '"' && *c != '\\').collect();
+    let s = s.trim().to_string();
+    if s.is_empty() { "attachment".to_string() } else { s }
+}
+
+#[cfg(test)]
+mod fixes_tests {
+    use super::*;
+    #[test] fn strict_filename_strips_quotes_and_controls() {
+        assert_eq!(sanitize_filename_strict("a\"b\r\n.txt"), "ab.txt");
+        assert_eq!(sanitize_filename_strict("../../evil.exe"), "evil.exe");
+        assert_eq!(sanitize_filename_strict(""), "attachment");
+        assert_eq!(sanitize_filename_strict("\r\n"), "attachment");
+        // base sanitize_filename keeps only ASCII alnum + . _ - space
+        assert_eq!(sanitize_filename_strict("ünïcø∂é.txt"), "nc.txt");
+    }
+}

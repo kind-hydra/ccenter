@@ -6,7 +6,7 @@ pub struct Config { pub owner: String, pub repo: String, pub port: u16 }
 impl Config {
     pub fn load() -> Result<Self> {
         let s = std::fs::read_to_string("ccenter.toml").context("read ccenter.toml")?;
-        Ok(toml::from_str(&s)?)
+        let cfg: Config = toml::from_str(&s)?; validate(&cfg)?; Ok(cfg)
     }
     pub fn origin(&self) -> String { format!("https://{}.github.io", self.owner) }
     pub fn site(&self)   -> String { format!("https://{}.github.io/{}/", self.owner, self.repo) }
@@ -31,7 +31,7 @@ pub fn app_hash() -> String {
             return h;
         }
     }
-    if let Ok(file_h) = std::fs::read_to_string("version.hash") {
+    if let Ok(file_h) = std::fs::read_to_string(state_path("version.hash")) {
         if let Some(h) = parse_hash(&file_h) {
             return h;
         }
@@ -74,5 +74,36 @@ mod tests {
         assert_eq!(parse_hash(""), None);
         assert_eq!(parse_hash("not-hex!"), None);
         assert_eq!(parse_hash(&"a".repeat(65)), None);
+    }
+}
+
+pub fn validate(c: &Config) -> Result<()> {
+    let ok = |v: &str| !v.is_empty() && v.len() <= 64
+        && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
+    anyhow::ensure!(ok(&c.owner), "ccenter.toml: invalid owner");
+    anyhow::ensure!(ok(&c.repo), "ccenter.toml: invalid repo");
+    Ok(())
+}
+
+#[cfg(test)]
+mod fixes_tests {
+    use super::*;
+    fn cfg(o: &str, r: &str) -> Config { Config { owner: o.into(), repo: r.into(), port: 8080 } }
+    #[test] fn validate_accepts_good() { assert!(validate(&cfg("kind-hydra", "ccenter")).is_ok()); }
+    #[test] fn validate_rejects_bad_owner() {
+        for o in ["", "a b", "x\ny", "é", "a/b", &"x".repeat(65)] {
+            assert!(validate(&cfg(o, "r")).is_err(), "owner {o:?}");
+        }
+    }
+    #[test] fn validate_rejects_bad_repo() {
+        for r in ["", "a\rb", "a\"b", &"x".repeat(65)] {
+            assert!(validate(&cfg("o", r)).is_err(), "repo {r:?}");
+        }
+    }
+    #[test] fn parse_hash_regress() {
+        assert_eq!(parse_hash(" DEADBEEF ").unwrap(), "deadbeef");
+        assert!(parse_hash("").is_none());
+        assert!(parse_hash(&"a".repeat(65)).is_none());
+        assert!(parse_hash("zz").is_none());
     }
 }

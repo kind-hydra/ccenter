@@ -28,7 +28,7 @@ function hardError(msg) {
   const box = document.createElement("div");
   const h = document.createElement("h2"); h.textContent = "Core outdated";
   const p = document.createElement("p"); p.textContent = msg;
-  const k = document.createElement("p"); k.innerHTML = "Press <b>Ctrl+Shift+R</b> (hard refresh) to load the new core.";
+  const k = document.createElement("p"); k.append("Press ", Object.assign(document.createElement("b"), { textContent: "Ctrl+Shift+R" }), " (hard refresh) to load the new core.");
   box.append(h, p, k); o.appendChild(box); document.body.appendChild(o);
 }
 async function rpc(path, payload, retried = false) {
@@ -41,7 +41,7 @@ async function rpc(path, payload, retried = false) {
 }
 async function getTok(first) {
   if (first) { stage("Connecting", "Requesting challenge"); setBar(25); }
-  const c = await (await vf("/challenge")).json();
+  const c = await (async () => { const r = await vf("/challenge"); if (!r.ok) throw new Error("challenge HTTP " + r.status); return r.json(); })();
   if (first) { stage("Connecting", "Solving challenge"); setBar(35); }
   const sol = await solvePow(c.challenge, c.difficulty, n => { setBar(35 + Math.min(30, n / (2 ** c.difficulty) * 30)); if (first) stage("Connecting", "Solving challenge… " + (n / 1000).toFixed(0) + "k hashes"); });
   if (first) { stage("Connecting", "Submitting challenge"); setBar(70); }
@@ -64,11 +64,10 @@ async function loadMain(ver, hash) {
 async function applyBootstrap(b) {
   if (hardStopped) return;
   if (b.core && b.core !== CORE_VERSION) { hardStopped = true; hardError("Server requires core " + b.core + "; this page is " + CORE_VERSION + "."); return; }
-  if (b.main && b.main === currentMainVer && currentMain) return;
+  if (!b.main) return; if (b.main === currentMainVer && currentMain) return;
   const mod = await loadMain(b.main, b.main_hash);
   if (currentMain && currentMain.unmount) { try { currentMain.unmount(); } catch (_) {} }
-  currentMain = mod; currentMainVer = b.main;
-  await mod.mount(CC);
+  try { await mod.mount(CC); } catch (e) { try { mod.unmount && mod.unmount(); } catch (_) {} throw e; } currentMain = mod; currentMainVer = b.main;
 }
 async function boot() {
   try {
@@ -85,9 +84,7 @@ sess = newSession();
     const b = await rpc("/bootstrap", {});
     stage("Ready", "Opening workspace"); setBar(100);
     await sleep(250);
-    await applyBootstrap(b);
-    sizeWrap();
-    setInterval(async () => { try { await applyBootstrap(await rpc("/bootstrap", {})); } catch (_) {} }, 15000);
+    setInterval(async () => { try { await applyBootstrap(await rpc("/bootstrap", {})); } catch (e) { console.warn("bootstrap poll failed:", e); } }, 15000); try { await applyBootstrap(b); } catch (e) { console.warn("initial main load failed:", e); stage("Updating", "Waiting for main.js…"); } sizeWrap();
   } catch (e) { if (e.message !== "core outdated") { stage("Failed", e.message); $("stage-detail").classList.add("err"); } }
 }
 boot();

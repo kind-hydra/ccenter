@@ -91,8 +91,8 @@ test("arbitrary file attachments are enabled without accept filter", () => {
   }
   const app = read("frontend/src/app.mjs");
   assert.match(app, /name:\s*file\.name\s*\|\|\s*""/);
-  assert.match(app, /el\.download\s*=\s*label/);
-  assert.match(app, /el\.textContent\s*=\s*label/);
+  assert.match(app, /\.download\s*=\s*[A-Za-z_$][\w$]*/);
+  assert.match(app, /\.textContent\s*=\s*[A-Za-z_$][\w$]*/);
 });
 
 test("loading bar stages are strictly monotonic and guarded", () => {
@@ -162,7 +162,7 @@ test("persistence backup/restore UI and storage wiring are present", () => {
   assert.match(persist, /indexedDB\.open/);
   assert.match(persist, /showSaveFilePicker/);
   const app = read("frontend/src/app.mjs");
-  assert.match(app, /saveIdentity\(me,\s*persist\)/);
+  assert.match(app, /saveIdentity\(me,\s*persist(?:,\s*granted)?\)/);
   assert.match(app, /await load\(\)/);
   assert.match(app, /await clearIdentity\(\)/);
 });

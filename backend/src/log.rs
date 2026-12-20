@@ -20,7 +20,7 @@ pub fn log(tag: &str, msg: &str) {
     if s.len() > 5000 { let n = s.len() - 5000; s.drain(0..n); }
 }
 pub fn snapshot() -> Vec<Entry> { lock(store()).clone() }
-pub fn take_alert() -> Option<(String, String)> { lock(alert()).clone() }
+pub fn take_alert() -> Option<(String, String)> { lock(alert()).take() }
 static TAGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub fn tags() -> Vec<String> { let mut t = lock(&TAGS).clone(); t.sort(); t.dedup(); t }
 pub fn clear() { lock(store()).clear(); *lock(alert()) = None; }
@@ -51,7 +51,7 @@ pub fn tail_file(path: &'static str, tag: &'static str) {
         loop {
             if let Ok(f) = std::fs::File::open(path) {
                 let mut r = BufReader::new(f);
-                let _ = r.seek(SeekFrom::Start(pos));
+                if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) < pos { pos = 0; }let _ = r.seek(SeekFrom::Start(pos));
                 let mut line = String::new();
                 loop {
                     line.clear();
@@ -89,7 +89,7 @@ mod tests {
     }
 
     #[test]
-    fn log_store_alert_and_clear() {
+    fn log_store_alert_and_clear() {let _g = super::fixes_tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         // Test via direct local behavior without colliding with other threads if any.
         log("sys", "info-msg");
         log("fail", "boom-err");
@@ -113,5 +113,26 @@ mod tests {
     fn fmt_time_utc() {
         assert_eq!(fmt_time(0), "00:00:00");
         assert_eq!(fmt_time(3_661_000), "01:01:01");
+    }
+}
+
+#[cfg(test)]
+pub mod fixes_tests {
+    use super::*;
+    pub static SERIAL: Mutex<()> = Mutex::new(());
+    #[test] fn take_alert_consumes_and_replaces() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        *lock(alert()) = Some(("t".into(), "one".into()));
+        assert_eq!(take_alert().unwrap().1, "one");
+        assert!(take_alert().is_none(), "take_alert must consume");
+        *lock(alert()) = Some(("t".into(), "a".into()));
+        *lock(alert()) = Some(("t".into(), "b".into()));
+        assert_eq!(take_alert().unwrap().1, "b");
+        assert!(take_alert().is_none());
+        clear();
+    }
+    #[test] fn classify_regress() {
+        assert!(matches!(classify("rpc", "replay ip=1.2.3.4"), Level::Error));
+        assert!(matches!(classify("sys", "mlockall unavailable"), Level::Warn));
     }
 }

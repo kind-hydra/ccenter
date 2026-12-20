@@ -27,6 +27,7 @@ const REG_MAX: u32 = 5;
 const MAX_BODY_BYTES: u64 = 12_000_000;
 const MAX_MEDIA_BYTES: usize = 2_000_000;
 struct State {
+    core_hash: Mutex<String>,
 sk: box_::SecretKey,
 origin: String,
 trust_cf: bool,
@@ -54,7 +55,7 @@ SystemTime::now()
 .as_millis() as i64
 }
 fn hdr(k: &[u8], v: &[u8]) -> Header {
-Header::from_bytes(k, v).unwrap()
+hdr_safe(k, v)
 }
 fn header(req: &tiny_http::Request, name: &str) -> String {
 for h in req.headers() {
@@ -131,13 +132,16 @@ r = r.with_header(h);
 }
 let _ = req.respond(r);
 }
+fn hdr_safe(k: &[u8], v: &[u8]) -> Header {
+    let clean: Vec<u8> = v.iter().copied().filter(|b| *b >= 0x20 && *b != 0x7f).collect();
+    Header::from_bytes(k, clean)
+        .unwrap_or_else(|_| Header::from_bytes(b"X-Header-Sanitized", b"1").unwrap())
+}
 fn take_bucket(map: &Mutex<HashMap<String, (f64, i64)>>, key: &str, burst: f64, per_ms: f64, now: i64) -> bool {
 let mut m = lock(map);
 if m.len() >= MAX_MAP {
 m.retain(|_, (_, ts)| now - *ts < RATE_STALE_MS);
-if m.len() >= MAX_MAP {
-return false;
-}
+if m.len() >= MAX_MAP {if let Some(k) = m.iter().min_by_key(|(_, (_, ts))| *ts).map(|(k, _)| k.clone()) {m.remove(&k);}}
 }
 let en = m.entry(key.to_string()).or_insert((burst, now));
 let elapsed = (now - en.1).max(0) as f64;
@@ -193,7 +197,7 @@ tok_rate: Mutex::new(HashMap::new()),
 reg_rate: Mutex::new(HashMap::new()),
 captcha,
         chat,
-        tor_exits: Mutex::new(HashSet::new()),
+        core_hash: Mutex::new(core_version()),tor_exits: Mutex::new(HashSet::new()),
     })
 }
 fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>, handoff: Arc<Handoff>) -> Result<()> {
@@ -283,6 +287,11 @@ fn spawn_tor_refresh(st: Arc<State>) {
     });
 }
 
+fn version_ok(st: &State, v: &str) -> bool {
+    if v == st.app_hash { return true; }
+    let cv = lock(&st.core_hash);
+    !cv.is_empty() && v == *cv
+}
 fn core_version() -> String {
     std::env::var("CCENTER_CORE_VERSION").ok().filter(|s| !s.is_empty())
         .or_else(|| std::fs::read_to_string(config::state_path("core.version")).ok())
@@ -402,7 +411,7 @@ return;
 // Clients that announce a hash must match; silent (legacy) clients fall through
 // and get gated on their next encrypted RPC instead.
 let client_hash = header(&req, "X-App-Hash");
-if !client_hash.is_empty() && client_hash != st.app_hash {
+if !client_hash.is_empty() && !version_ok(&st, &client_hash) {
 respond(req, 409, json!({"error":"version","expect":st.app_hash}).to_string(), &st);
 return;
 }
@@ -591,7 +600,7 @@ return;
 // Version gate: the client announces its build hash inside the sealed payload.
 // Mismatch (or missing = legacy client) -> 409 with the expected hash so the
 // client enters its 15s reload loop until the deployed frontend matches.
-if m["v"].as_str().unwrap_or("") != st.app_hash {
+if !version_ok(&st, m["v"].as_str().unwrap_or("")) {
 log::log("rpc", &format!("version-mismatch ip={ip}"));
 respond(req, 409, json!({"error":"version","expect":st.app_hash}).to_string(), &st);
 return;
@@ -606,11 +615,7 @@ log::log("rpc", &format!("replay ip={ip}"));
 respond(req, 403, "{\"error\":\"security\"}".into(), &st);
 return;
 }
-if seen.len() >= MAX_SEEN {
-drop(seen);
-respond(req, 503, "{\"error\":\"busy\"}".into(), &st);
-return;
-}
+if seen.len() >= MAX_SEEN {if let Some(k) = seen.iter().min_by_key(|(_, e)| **e).map(|(k, _)| k.clone()) {seen.remove(&k);}}
 seen.insert(n.to_string(), now + SEEN_TTL_MS);
 }
 let mut reply: Value = match path.as_str() {
@@ -691,7 +696,7 @@ match B64.decode(b64) {
 Ok(data) if !data.is_empty() && data.len() <= MAX_MEDIA_BYTES => {
 let mime = m["mime"].as_str().unwrap_or("application/octet-stream");
 let name = m["name"].as_str().unwrap_or("");
-let safe_name = crate::chat::sanitize_filename(name);
+let safe_name = crate::chat::sanitize_filename_strict(name);
 let nbytes = data.len();
                             let id = st.chat.store_media_with_name(mime, &safe_name, data);
                             log::log("upload", &format!("ok ip={ip} user={u} mime={mime} bytes={} id={id}", nbytes));
@@ -1345,5 +1350,120 @@ let _ = csk;
         let (st, _, rb) = srv.raw_req("POST", "/auth", &[], &body);
         assert_eq!(st, 200);
         assert_eq!(srv.open_reply(&csk, &rb)["ok"], false);
+    }
+}
+
+#[cfg(test)]
+mod fixes_tests {
+    use super::*;
+    use std::io::Write;
+    use std::net::{TcpListener, TcpStream};
+    fn mkst(app: &str) -> Arc<State> {
+        make_state("https://x.github.io".into(), box_::gen_keypair().1, false,
+            Arc::new(Chat::new()), Arc::new(Captcha::new()), app.into(),
+            Arc::new(AtomicBool::new(false)))
+    }
+    #[test] fn version_ok_accepts_app_and_core() {
+        let st = mkst("aaaaaaaaaaaaaaaa");
+        *lock(&st.core_hash) = "cccccccccccccccc".into();
+        assert!(version_ok(&st, "aaaaaaaaaaaaaaaa"));
+        assert!(version_ok(&st, "cccccccccccccccc"));
+        assert!(!version_ok(&st, "bbbbbbbbbbbbbbbb"));
+        assert!(!version_ok(&st, ""));
+    }
+    #[test] fn version_ok_empty_core_rejects_other() {
+        let st = mkst("aaaaaaaaaaaaaaaa");
+        *lock(&st.core_hash) = "".into();
+        assert!(version_ok(&st, "aaaaaaaaaaaaaaaa"));
+        assert!(!version_ok(&st, "cccccccccccccccc"));
+    }
+    #[test] fn bucket_evicts_oldest_instead_of_lockout() {
+        let m = Mutex::new(HashMap::new()); let now = 1_000_000i64;
+        for i in 0..MAX_MAP { assert!(take_bucket(&m, &format!("k{i}"), 2.0, 0.001, now)); }
+        assert!(take_bucket(&m, "newcomer", 2.0, 0.001, now), "must not fail closed at MAX_MAP");
+        assert!(take_bucket(&m, "newcomer", 2.0, 0.001, now));
+        assert!(!take_bucket(&m, "newcomer", 2.0, 0.001, now));
+        assert!(take_bucket(&m, "newcomer", 2.0, 0.001, now + RATE_STALE_MS + 1));
+    }
+    #[test] fn bucket_burst_refill_regress() {
+        let m = Mutex::new(HashMap::new());
+        assert!(take_bucket(&m, "a", 2.0, 0.001, 1000));
+        assert!(take_bucket(&m, "a", 2.0, 0.001, 1000));
+        assert!(!take_bucket(&m, "a", 2.0, 0.001, 1000));
+        assert!(take_bucket(&m, "a", 2.0, 0.001, 2000));
+    }
+    #[test] fn hdr_safe_never_panics_and_strips_controls() {
+        let h = hdr_safe(b"X-T", b"ok\r\nEvil: 1\x00\x7f");
+        let s = format!("{h}");
+        let line = s.trim_end_matches(['\r', '\n']);
+        assert!(!line.contains('\r') && !line.contains('\n'), "CRLF must be stripped: {line:?}");
+        assert!(line.contains("okEvil: 1"), "controls stripped, text preserved: {line:?}");
+        assert!(format!("{}", hdr_safe(b"X-T", b"plain")).contains("plain"));
+    }
+    fn raw(addr: &str, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String, String) {
+        let mut s = TcpStream::connect(addr).unwrap();
+        let mut req = format!("{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n", body.len());
+        for (k, v) in headers { req += &format!("{k}: {v}\r\n"); }
+        req += "\r\n"; req += body;
+        s.write_all(req.as_bytes()).unwrap();
+        let mut buf = Vec::new(); s.read_to_end(&mut buf).unwrap();
+        let txt = String::from_utf8_lossy(&buf).into_owned();
+        let (head, body) = txt.split_once("\r\n\r\n").unwrap_or((txt.as_str(), ""));
+        let status: u16 = head.lines().next().unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
+        (status, head.to_lowercase(), body.to_string())
+    }
+    fn pow_tok(addr: &str) -> String {
+        let (_, _, b) = raw(addr, "GET", "/challenge", &[], "");
+        let v: Value = serde_json::from_str(&b).unwrap();
+        let ch = v["challenge"].as_str().unwrap().to_string();
+        let diff = v["difficulty"].as_u64().unwrap() as u32;
+        let mut nonce = 0u32;
+        while crypto::lz_bits(&crypto::pow_hash(&ch, nonce)) < diff { nonce += 1; }
+        let (st, _, b) = raw(addr, "POST", "/pow", &[("Content-Type", "application/json")],
+            &json!({"challenge": ch, "nonce": nonce}).to_string());
+        assert_eq!(st, 200);
+        serde_json::from_str::<Value>(&b).unwrap()["token"].as_str().unwrap().to_string()
+    }
+    fn spawn(st: Arc<State>) -> String {
+        let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let a = l.local_addr().unwrap().to_string();
+        let h = Arc::new(Handoff::new());
+        std::thread::spawn(move || { let _ = serve_with_state(l, st, h); });
+        std::thread::sleep(Duration::from_millis(80)); a
+    }
+    fn seal(server_pk: &box_::PublicKey, path: &str, v: &str, tok: &str) -> (box_::SecretKey, String) {
+        let (cpk, csk) = box_::gen_keypair();
+        let n = box_::gen_nonce(); let nb = B64.encode(n.as_ref());
+        let plain = json!({"path": path, "v": v, "i": 7, "ts": now_ms(), "rid": nb}).to_string();
+        let ct = box_::seal(plain.as_bytes(), &n, server_pk, &csk);
+        (csk, json!({"e": B64.encode(cpk.as_ref()), "n": nb, "c": B64.encode(ct), "tok": tok}).to_string())
+    }
+    #[test] fn http_sealed_gate_accepts_core_version_and_rejects_other() {
+        let st = mkst("deadbeefdeadbeef");
+        *lock(&st.core_hash) = "cafebabecafebabe".into();
+        let pk = st.sk.public_key();
+        let addr = spawn(st);
+        let tok = pow_tok(&addr);
+        let (csk, body) = seal(&pk, "/rpc", "cafebabecafebabe", &tok);
+        let (status, _, b) = raw(&addr, "POST", "/rpc", &[("Content-Type", "application/json")], &body);
+        assert_eq!(status, 200, "core version must pass sealed gate: {b}");
+        let r: Value = serde_json::from_str(&b).unwrap();
+        let rn = box_::Nonce::from_slice(&B64.decode(r["n"].as_str().unwrap()).unwrap()).unwrap();
+        let pt = box_::open(&B64.decode(r["c"].as_str().unwrap()).unwrap(), &rn, &pk, &csk).unwrap();
+        let rv: Value = serde_json::from_slice(&pt).unwrap();
+        assert_eq!(rv["data"]["i"], 7);
+        let (_, body2) = seal(&pk, "/rpc", "0000000000000000", &tok);
+        let (st2, _, b2) = raw(&addr, "POST", "/rpc", &[("Content-Type", "application/json")], &body2);
+        assert_eq!(st2, 409);
+        assert!(b2.contains("deadbeefdeadbeef"));
+    }
+    #[test] fn http_messages_header_gate_accepts_core_and_app_and_absent() {
+        let st = mkst("deadbeefdeadbeef");
+        *lock(&st.core_hash) = "cafebabecafebabe".into();
+        let addr = spawn(st);
+        assert_eq!(raw(&addr, "GET", "/messages?since=0", &[("X-App-Hash", "cafebabecafebabe")], "").0, 200);
+        assert_eq!(raw(&addr, "GET", "/messages?since=0", &[("X-App-Hash", "deadbeefdeadbeef")], "").0, 200);
+        assert_eq!(raw(&addr, "GET", "/messages?since=0", &[("X-App-Hash", "ffffffffffffffff")], "").0, 409);
+        assert_eq!(raw(&addr, "GET", "/messages?since=0", &[], "").0, 200);
     }
 }

@@ -93,7 +93,7 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
           let mut pos = std::fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0);
           while !sh.load(SeqCst) {
               if let Ok(f) = std::fs::File::open(&log_path) {
-                  let mut r = BufReader::new(f); let _ = r.seek(std::io::SeekFrom::Start(pos));
+                  let mut r = BufReader::new(f); if std::fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0) < pos { pos = 0; }let _ = r.seek(std::io::SeekFrom::Start(pos));
                   let mut l = String::new();
                   loop { l.clear(); match r.read_line(&mut l) { Ok(0) => break, Ok(n) => { pos += n as u64; line(&l, &g, &s, &published, &opened); } Err(_) => break } }
               }
@@ -118,7 +118,7 @@ pub fn run(port: u16, shared: SharedChild, shutdown: Arc<AtomicBool>, gh: Arc<Gi
                 cmd.stdin(Stdio::null()).stdout(Stdio::from(logf.try_clone().unwrap())).stderr(Stdio::from(logf));
                 match cmd.spawn() { Ok(c) => { let p = c.id(); std::mem::forget(c); *shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(p); p } Err(e) => { log::log("tunnel", &format!("spawn failed: {e}")); std::thread::sleep(Duration::from_secs(3)); continue; } }
             };
-            let mut wstatus: i32 = 0; unsafe { libc::waitpid(pid as i32, &mut wstatus, 0); } let xcode = if libc::WIFEXITED(wstatus) { libc::WEXITSTATUS(wstatus) } else { -1 };
+            let mut wstatus: i32 = 0; unsafe { { let __wr = libc::waitpid(pid as i32, &mut wstatus, 0); if __wr < 0 { log::log("tunnel", "WRN stale inherited tunnel pid — killing before respawn"); libc::kill(pid as i32, libc::SIGKILL); } __wr }; } let xcode = if libc::WIFEXITED(wstatus) { libc::WEXITSTATUS(wstatus) } else { -1 };
             *shared.lock().unwrap_or_else(|e| e.into_inner()) = None;
             if shutdown.load(SeqCst) { break; }
             log::log("tunnel", &format!("exited code={xcode} — restarting in 3s")); std::thread::sleep(Duration::from_secs(3));

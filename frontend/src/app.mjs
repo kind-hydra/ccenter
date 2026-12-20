@@ -1,3 +1,4 @@
+// LEGACY: superseded by core.mjs + main.mjs (kept for reference; live gate accepts both versions).
 import { init, newSession, seal, open } from "./secure.mjs";
 import { solvePow, assess } from "./guard.mjs";
 import { STABLE_URL } from "./config.mjs";
@@ -65,7 +66,7 @@ try { return open(sess, await res.json(), wire.n); } catch (e) { crash(); throw 
 }
 async function getTok(first) {
 if (first) { stage("Connecting", "Requesting challenge"); setBar(25); }
-const c = await (await vf("/challenge")).json();
+const c = await (async () => { const r = await vf("/challenge"); if (!r.ok) throw new Error("challenge HTTP " + r.status); return r.json(); })();
 if (first) { stage("Connecting", "Solving challenge"); setBar(35); }
 const sol = await solvePow(c.challenge, c.difficulty, n => {
 setBar(35 + Math.min(30, n / (2 ** c.difficulty) * 30));
@@ -260,7 +261,7 @@ else {
 el = document.createElement("a"); el.href = url; el.target = "_blank"; el.rel = "noopener noreferrer"; el.className = "filechip";
 const name = (typeof m.name === "string" && m.name.trim()) ? m.name.trim() : "";
 el.download = name || "download";
-const ic = document.createElement("span"); ic.className = "ficon"; ic.innerHTML = fileIcon(name || "file.bin");
+const ic = document.createElement("span"); ic.className = "ficon"; __setStaticSVG(ic, fileIcon(name || "file.bin"));
 const lb = document.createElement("span"); lb.className = "fname"; lb.textContent = name || "download";
 el.append(ic, lb);
 if (name) { const ext = (name.split(".").pop() || "").toLowerCase(); if (ext && ext !== name.toLowerCase()) { const b = document.createElement("span"); b.className = "fext"; b.textContent = ext; el.appendChild(b); } }
