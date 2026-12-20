@@ -102,9 +102,14 @@ test("ui: media renders below the timestamp line", () => {
   assert.match(main, /\.msg \.filechip\{display:flex/);
   assert.match(main, /\.msg \.media\{display:block/);
 });
-test("ui: pending style is partial desaturation, not full grayscale", () => {
-  assert.match(main, /\.msg\.pending\{opacity:\.72;filter:saturate\(\.55\)\}/);
-  assert.doesNotMatch(main, /\.msg\.pending\{[^}]*grayscale\(1\)/);
+test("ui: pending is full grayscale, snaps to normal on ack", () => {
+  assert.match(main, /\.msg\.pending\{filter:grayscale\(1\)\}/);
+  assert.doesNotMatch(main, /\.msg\.pending\{[^}]*opacity:\.72/);
+  assert.match(main, /node\.classList\.remove\("pending"\)/);
+});
+test("ui: file chip downloads via blob (cross-origin safe)", () => {
+  assert.match(main, /closest\("a\.filechip"\)/);
+  assert.match(main, /URL\.createObjectURL\(blob\)/);
 });
 test("ui: entry animation exists and honors reduced motion", () => {
   assert.match(main, /@keyframes cc-msg-in/);
@@ -161,4 +166,18 @@ test("media handlers catch send failures", () => {
 });
 test("file chip has a fileIcon fallback", () => {
   assert.match(main, /typeof fileIcon==="function"\?fileIcon/);
+});
+
+// cc-helper-tests
+test("helper: __setStaticSVG is DEFINED in every file that calls it", () => {
+  for (const f of ["main.mjs", "app.mjs", "core.mjs"]) {
+    const s = src(f);
+    if (s.includes("__setStaticSVG(")) {
+      assert.match(s, /function __setStaticSVG/, `${f} calls __setStaticSVG without defining it`);
+    }
+  }
+});
+test("ui: file chip downloads via blob (cross-origin safe)", () => {
+  assert.match(main, /closest\("a\.filechip"\)/);
+  assert.match(main, /URL\.createObjectURL\(blob\)/);
 });

@@ -1,3 +1,21 @@
+function __setStaticSVG(el, markup) {
+  const s = String(markup);
+  try {
+    const doc = new DOMParser().parseFromString(s, "image/svg+xml");
+    const root = doc.documentElement;
+    if (doc.querySelector("parsererror") || !root || root.nodeName.toLowerCase() !== "svg") { el.textContent = s; return; }
+    doc.querySelectorAll("script,foreignObject").forEach(n => n.remove());
+    const w = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    while (w.nextNode()) {
+      const n = w.currentNode;
+      for (const a of [...n.attributes]) {
+        const nm = a.name.toLowerCase();
+        if (nm.startsWith("on") || (/^(href|xlink:href|src)$/.test(nm) && /^\s*javascript:/i.test(a.value))) n.removeAttribute(a.name);
+      }
+    }
+    el.replaceChildren(document.importNode(root, true));
+  } catch (_) { el.textContent = s; }
+}
 let $, sleep, tunnel, stage, setBar, log, crash, sizeWrap, b64, onStage, rpc, vf;
 let isValidIdentity, saveIdentity, loadIdentity, clearIdentity, exportIdentityFile, requestBrowserPersist;
 let me = null, lastId = 0, pollTimer = 0, captchaId = "", captchaTimer = 0, lastRefresh = 0, rec, chunks = [];
@@ -35,7 +53,7 @@ html.dark,body.dark,[data-theme="dark"]{--cc-surface:#161b22;--cc-border:#30363d
 .hist-v .t{color:var(--cc-muted)}
 .editor{background:var(--cc-surface);color:var(--cc-text);border:1px solid var(--cc-border);border-radius:8px;padding:8px}
 .filechip{background:var(--cc-chip);border-color:var(--cc-border);color:var(--cc-text)}
-.filechip .fext{background:var(--cc-hover);color:var(--cc-muted)}.msg{animation:cc-msg-in .18s ease-out}@keyframes cc-msg-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}.msg.pending{opacity:.72;filter:saturate(.55)}.msg.pending.failed{opacity:.6;filter:saturate(.35);border-left:2px solid #d93025;padding-left:6px}.msg .filechip{display:flex;width:fit-content;max-width:100%}.msg .media{display:block;max-width:100%}@media (prefers-reduced-motion:reduce){.msg{animation:none}}`; document.head.appendChild(s); }
+.filechip .fext{background:var(--cc-hover);color:var(--cc-muted)}.msg{animation:cc-msg-in .18s ease-out}@keyframes cc-msg-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}.msg.pending{filter:grayscale(1)}.msg.pending.failed{opacity:.6;filter:saturate(.35);border-left:2px solid #d93025;padding-left:6px}.msg .filechip{display:flex;width:fit-content;max-width:100%}.msg .media{display:block;max-width:100%}@media (prefers-reduced-motion:reduce){.msg{animation:none}}`; document.head.appendChild(s); }
 function closeMenu(){ if(menuEl){ menuEl.remove(); menuEl=null; } }
 addEventListener("click", closeMenu, { signal: ac.signal });
 addEventListener("contextmenu", e => { if(!e.target.closest(".msg")) closeMenu(); }, { signal: ac.signal });
@@ -65,7 +83,7 @@ async function send(text,media="",kind="text",name=""){ if(!text&&!media)return;
 async function upload(file,kind){ if(file.size>1_500_000){$("pending").textContent="file too large (max 1.5MB)";return null;} const r=await rpc("/upload",{user:me.user,token:me.token,data:b64(await file.arrayBuffer()),mime:file.type||EXT_MIME[fileExt(file)]||"application/octet-stream",name:file.name||"",kind}); if(!r.ok){$("pending").textContent=r.error||"upload failed";return null;} return {media:r.media,name:r.name||file.name||""}; }
 async function mic(){ if(rec&&rec.state==="recording"){rec.stop();return;} try{ const stream=await navigator.mediaDevices.getUserMedia({audio:true}); rec=new MediaRecorder(stream); chunks=[]; $("mic").classList.add("rec"); rec.ondataavailable=e=>chunks.push(e.data); rec.onstop=async()=>{$("mic").classList.remove("rec");stream.getTracks().forEach(t=>t.stop());const blob=new Blob(chunks,{type:"audio/webm"});const up=await upload(blob,"voice");if(up)send("",up.media,"voice",up.name).catch(e=>$("pending").textContent=e.message);}; rec.start(); }catch(_){$("pending").textContent="mic denied";} }
 async function load(){ const acct=await loadIdentity(); if(acct){me=acct;return true;} return false; }
-function enterChat(){ $("setup").classList.remove("active");const _l=$("loader"); if(_l){_l.style.transition="opacity .22s ease";_l.classList.remove("active");}$("app").classList.add("active");$("who").textContent=me.user; sizeWrap(); poll(); pollTimer=setInterval(poll,1000); $("send").onclick=()=>{const t=$("text").value.trim();$("text").value="";send(t).catch(e=>$("pending").textContent=e.message);}; $("text").onkeydown=e=>{if(e.key==="Enter")$("send").click();}; $("attach").onclick=()=>$("file").click(); $("file").onchange=async()=>{const f=$("file").files[0];if(!f)return;const kind=detectKind(f);const up=await upload(f,kind);if(up)send("",up.media,kind,up.name).catch(e=>$("pending").textContent=e.message);$("file").value="";}; $("mic").onclick=mic; if($("backup"))$("backup").onclick=()=>{exportIdentityFile(me).then(r=>{if(r!=="cancelled")$("pending").textContent="backup saved";}).catch(()=>{$("pending").textContent="backup failed";});}; $("logout").onclick=async()=>{await clearIdentity();location.reload();}; }
+function enterChat(){ $("msgs").addEventListener("click",async e=>{const a=e.target.closest("a.filechip");if(!a)return;e.preventDefault();try{const res=await fetch(a.href);if(!res.ok)throw new Error("HTTP "+res.status);const blob=await res.blob();const u=URL.createObjectURL(blob);const dl=document.createElement("a");dl.href=u;dl.download=a.getAttribute("download")||"download";document.body.appendChild(dl);dl.click();dl.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);}catch(_){window.open(a.href,"_blank","noopener");}},{signal:ac.signal}); $("setup").classList.remove("active");const _l=$("loader"); if(_l){_l.style.transition="opacity .22s ease";_l.classList.remove("active");}$("app").classList.add("active");$("who").textContent=me.user; sizeWrap(); poll(); pollTimer=setInterval(poll,1000); $("send").onclick=()=>{const t=$("text").value.trim();$("text").value="";send(t).catch(e=>$("pending").textContent=e.message);}; $("text").onkeydown=e=>{if(e.key==="Enter")$("send").click();}; $("attach").onclick=()=>$("file").click(); $("file").onchange=async()=>{const f=$("file").files[0];if(!f)return;const kind=detectKind(f);const up=await upload(f,kind);if(up)send("",up.media,kind,up.name).catch(e=>$("pending").textContent=e.message);$("file").value="";}; $("mic").onclick=mic; if($("backup"))$("backup").onclick=()=>{exportIdentityFile(me).then(r=>{if(r!=="cancelled")$("pending").textContent="backup saved";}).catch(()=>{$("pending").textContent="backup failed";});}; $("logout").onclick=async()=>{await clearIdentity();location.reload();}; }
 
 function equalizeSetupButtons(){
 const norm = x => (x||"").replace(/\s+/g," ").trim().toLowerCase();
