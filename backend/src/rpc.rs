@@ -321,11 +321,12 @@ return;
 }
 Method::Get if path == "/captcha" => {
 if !take_bucket(&st.capt_rate, &ip, 6.0, 0.0002, now) {
-respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+                log::log("captcha", &format!("rate-limited ip={ip}"));
+                respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
 return;
 }
 match st.captcha.issue() {
-Some((id, img)) => respond(req, 200, json!({"id": id, "img": B64.encode(img)}).to_string(), &st),
+Some((id, img)) => { log::log("captcha", &format!("issued ip={ip} id={}", &id[..8])); respond(req, 200, json!({"id": id, "img": B64.encode(img)}).to_string(), &st) },
 None => respond(req, 503, "{\"error\":\"busy\"}".into(), &st),
 }
 return;
@@ -372,11 +373,11 @@ return;
 }
 match st.chat.get_media_info(&path[7..]) {
 Some((mime, name, bytes)) => respond_media(req, &mime, &name, bytes, &st),
-None => respond(req, 404, "{}".into(), &st),
-}
-return;
-}
-Method::Post if path == "/pow" => {
+None => { log::log("rpc", &format!("media-miss ip={ip} id={}", &path[7..])); respond(req, 404, "{}".into(), &st) },
+            }
+            return;
+        }
+        Method::Post if path == "/pow" => {
 if !take_bucket(&st.pub_rate, &ip, 30.0, 0.002, now) {
 respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
 return;
@@ -395,7 +396,8 @@ return;
 let v: Value = serde_json::from_str(&b).unwrap_or(Value::Null);
 let ch = v["challenge"].as_str().unwrap_or("");
 let Some(nonce_u32) = v["nonce"].as_u64().and_then(|x| u32::try_from(x).ok()) else {
-respond(req, 403, "{}".into(), &st);
+            log::log("pow", &format!("FAIL ip={ip} reason=bad-nonce"));
+            respond(req, 403, "{}".into(), &st);
 return;
 };
 let ok = {
@@ -407,7 +409,8 @@ _ => false,
 }
 };
 if !ok {
-respond(req, 403, "{}".into(), &st);
+        log::log("pow", &format!("FAIL ip={ip} reason=bad-challenge-or-bits"));
+        respond(req, 403, "{}".into(), &st);
 return;
 }
 let tok = crypto::rand_hex16();
@@ -491,11 +494,12 @@ t.retain(|_, exp| *exp > now);
 matches!(t.get(tok), Some(exp) if *exp > now)
 };
 if !tok_ok {
-if !take_bucket(&st.rate, &ip, 20.0, 0.01, now) {
-respond(req, 429, "{}".into(), &st);
-return;
-}
-respond(req, 403, "{}".into(), &st);
+        if !take_bucket(&st.rate, &ip, 20.0, 0.01, now) {
+            respond(req, 429, "{}".into(), &st);
+            return;
+        }
+        log::log("rpc", &format!("bad-token ip={ip} path={path}"));
+        respond(req, 403, "{}".into(), &st);
 return;
 }
 if !take_bucket(&st.tok_rate, tok, 20.0, 0.01, now) {
@@ -579,7 +583,9 @@ return;
 }
 }
 }
-if !st.captcha.verify(m["cid"].as_str().unwrap_or(""), m["capt"].as_str().unwrap_or("")) {
+let capt_reason = st.captcha.verify_reason(m["cid"].as_str().unwrap_or(""), m["capt"].as_str().unwrap_or(""));
+            match &capt_reason { Ok(()) => log::log("captcha", &format!("ok ip={ip} user={}", m["user"].as_str().unwrap_or("?"))), Err(r) => log::log("captcha", &format!("FAIL ip={ip} user={} reason={r}", m["user"].as_str().unwrap_or("?"))) }
+            if capt_reason.is_err() {
 json!({"ok": false, "error": "captcha"})
 } else {
 match st.chat.register(m["user"].as_str().unwrap_or(""), m["token"].as_str().unwrap_or("")) {
@@ -592,40 +598,46 @@ if now - en.1 >= REG_WINDOW_MS {
 *en = (0, now);
 }
 en.0 += 1;
+                    }
+                    log::log("register", &format!("ok ip={ip} user={}", m["user"].as_str().unwrap_or("?")));
+                    json!({"ok": true})
 }
-json!({"ok": true})
-}
-Err(e) => json!({"ok": false, "error": e}),
-}
-}
-}
-"/send" => {
+Err(e) => { log::log("register", &format!("FAIL ip={ip} user={} reason={e}", m["user"].as_str().unwrap_or("?"))); json!({"ok": false, "error": e}) },
+                }
+            }
+        }
+        "/send" => {
 let u = m["user"].as_str().unwrap_or("");
 if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
-json!({"ok": false, "error": "auth"})
+                log::log("auth", &format!("FAIL ip={ip} path={path} user={u}"));
+                json!({"ok": false, "error": "auth"})
 } else {
 let text = m["text"].as_str().unwrap_or("");
 let media = m["media"].as_str().unwrap_or("");
 let kind = m["kind"].as_str().unwrap_or("text");
 let name = m["name"].as_str().unwrap_or("");
 if text.len() > 16_000 {
-json!({"ok": false, "error": "message too long"})
+                    log::log("send", &format!("FAIL ip={ip} user={u} reason=message-too-long"));
+                    json!({"ok": false, "error": "message too long"})
 } else if !valid_hex_id(media) {
-json!({"ok": false, "error": "bad media id"})
+                    log::log("send", &format!("FAIL ip={ip} user={u} reason=bad-media-id"));
+                    json!({"ok": false, "error": "bad media id"})
 } else if !matches!(kind, "text" | "image" | "voice" | "video" | "file") {
-json!({"ok": false, "error": "bad kind"})
+                    log::log("send", &format!("FAIL ip={ip} user={u} reason=bad-kind"));
+                    json!({"ok": false, "error": "bad kind"})
 } else {
 match st.chat.enqueue(u, text, media, kind, name) {
-Ok(()) => json!({"ok": true}),
-Err(e) => json!({"ok": false, "error": e}),
-}
+                        Ok(()) => { log::log("send", &format!("ok ip={ip} user={u} kind={kind} bytes={} media={}", text.len(), if media.is_empty() { "-" } else { media })); json!({"ok": true}) },
+                        Err(e) => { log::log("send", &format!("FAIL ip={ip} user={u} reason={e}")); json!({"ok": false, "error": e}) },
+                    }
 }
 }
 }
 "/upload" => {
 let u = m["user"].as_str().unwrap_or("");
 if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
-json!({"ok": false, "error": "auth"})
+                log::log("auth", &format!("FAIL ip={ip} path={path} user={u}"));
+                json!({"ok": false, "error": "auth"})
 } else {
 let b64 = m["data"].as_str().unwrap_or("");
 if b64.len() > (MAX_MEDIA_BYTES * 4 / 3) + 4 {
@@ -636,8 +648,10 @@ Ok(data) if !data.is_empty() && data.len() <= MAX_MEDIA_BYTES => {
 let mime = m["mime"].as_str().unwrap_or("application/octet-stream");
 let name = m["name"].as_str().unwrap_or("");
 let safe_name = crate::chat::sanitize_filename(name);
-let id = st.chat.store_media_with_name(mime, &safe_name, data);
-json!({"ok": true, "media": id, "name": safe_name})
+let nbytes = data.len();
+                            let id = st.chat.store_media_with_name(mime, &safe_name, data);
+                            log::log("upload", &format!("ok ip={ip} user={u} mime={mime} bytes={} id={id}", nbytes));
+                            json!({"ok": true, "media": id, "name": safe_name})
 }
 Ok(data) if data.len() > MAX_MEDIA_BYTES => json!({"ok": false, "error": "too large"}),
 _ => json!({"ok": false, "error": "bad data"}),
