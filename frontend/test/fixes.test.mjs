@@ -123,7 +123,7 @@ test("ui: send failure marks node failed instead of silently dropping", () => {
 });
 test("ui: poll reconciles server echo with optimistic node", () => {
   assert.match(main, /pendingSends\.findIndex/);
-  assert.match(main, /pendingSends\.splice\(i,1\)\[0\]\.node\.remove\(\)/);
+  assert.match(main, /p\.node\.replaceWith\(real\)/);
 });
 test("ui: optimistic nodes excluded from byId and Edit/Delete menu", () => {
   assert.match(main, /if\(!m\.pending\)byId\.set/);
@@ -138,3 +138,24 @@ test("core: hardError uses DOM nodes, not the SVG-only helper", () => {
   assert.match(core, /document\.createElement\("b"\)/);
 });
 
+
+// cc-send-robust tests
+test("send: optimistic build is guarded so media always sends", () => {
+  assert.match(main, /try\{ node=buildMsg\(tmp\); \}catch\(e\)/);
+});
+test("send: un-dims on server ack (r.ok), not only on echo", () => {
+  const ack = main.indexOf('node.classList.remove("pending")');
+  const rpc = main.indexOf('await rpc("/send"');
+  assert.ok(ack > rpc, "un-dim must follow the /send ack");
+});
+test("poll: advances lastId before render and isolates per-message errors", () => {
+  assert.match(main, /for\(const m of \(data\.msgs\|\|\[\]\)\)\{ lastId=Math\.max\(lastId,m\.id\); try\{/);
+  assert.match(main, /catch\(e\)\{console\.error\("render msg",m\.id,e\);\}/);
+});
+test("media handlers catch send failures", () => {
+  assert.match(main, /send\("",up\.media,kind,up\.name\)\.catch/);
+  assert.match(main, /send\("",up\.media,"voice",up\.name\)\.catch/);
+});
+test("file chip has a fileIcon fallback", () => {
+  assert.match(main, /typeof fileIcon==="function"\?fileIcon/);
+});
