@@ -174,7 +174,7 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
         }
         if let Some(a) = log::take_alert() { alert = Some(a); }
         let entries = log::snapshot();
-        let mut tags: Vec<String> = entries.iter().map(|e| e.tag.clone()).collect(); tags.sort(); tags.dedup();
+        let tags: Vec<String> = log::tags();
         let mut tabs: Vec<String> = vec!["all".into()]; tabs.extend(tags);
         let idx = tabs.iter().position(|t| *t == sel).unwrap_or(0);
         let filtered: Vec<&log::Entry> = if idx == 0 { entries.iter().collect() } else { entries.iter().filter(|e| e.tag == sel).collect() };

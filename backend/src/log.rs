@@ -14,12 +14,15 @@ pub fn log(tag: &str, msg: &str) {
     let level = classify(tag, &msg);
     let ts = now_ms();
     if level == Level::Error { *lock(alert()) = Some((tag.to_string(), msg.clone())); }
+    { let mut t = lock(&TAGS); if !t.iter().any(|x| x.as_str() == tag) { t.push(tag.to_string()); } }
     let mut s = lock(store());
     s.push(Entry { tag: tag.to_string(), msg, level, ts });
     if s.len() > 5000 { let n = s.len() - 5000; s.drain(0..n); }
 }
 pub fn snapshot() -> Vec<Entry> { lock(store()).clone() }
 pub fn take_alert() -> Option<(String, String)> { lock(alert()).clone() }
+static TAGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+pub fn tags() -> Vec<String> { let mut t = lock(&TAGS).clone(); t.sort(); t.dedup(); t }
 pub fn clear() { lock(store()).clear(); *lock(alert()) = None; }
 fn sanitize(msg: &str) -> String {
     let mut out = String::new(); let mut it = msg.chars().peekable();
