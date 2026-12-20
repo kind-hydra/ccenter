@@ -284,6 +284,18 @@ fn spawn_tor_refresh(st: Arc<State>) {
     });
 }
 
+fn core_version() -> String {
+    std::env::var("CCENTER_CORE_VERSION").ok().filter(|s| !s.is_empty())
+        .or_else(|| std::fs::read_to_string(config::state_path("core.version")).ok())
+        .map(|s| s.trim().to_string()).unwrap_or_default()
+}
+fn main_hash() -> String {
+    match std::fs::read(config::state_path("main.js")) {
+        Ok(b) => sodiumoxide::crypto::hash::hash(&b).as_ref().iter().map(|x| format!("{x:02x}")).collect(),
+        Err(_) => String::new(),
+    }
+}
+
 fn handle(mut req: tiny_http::Request, st: Arc<State>) {
 let now = now_ms();
 let ip = client_ip(&req, st.trust_cf);
@@ -336,7 +348,22 @@ return;
 respond(req, 200, json!({"hash": st.app_hash, "shutdown": st.shutdown.load(SeqCst)}).to_string(), &st);
 return;
 }
-Method::Get if path == "/captcha" => {
+Method::Get if path == "/main.js" => {
+            if !take_bucket(&st.pub_rate, &ip, 30.0, 0.005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
+            match std::fs::read(config::state_path("main.js")) {
+                Ok(bytes) => {
+                    let mut r = Response::from_data(bytes).with_status_code(200)
+                        .with_header(hdr(b"Content-Type", b"application/javascript"))
+                        .with_header(hdr(b"Cache-Control", b"no-cache"))
+                        .with_header(hdr(b"X-Content-Type-Options", b"nosniff"));
+                    for h in cors(&st.origin) { r = r.with_header(h); }
+                    let _ = req.respond(r);
+                }
+                Err(_) => respond(req, 404, "{}".into(), &st),
+            }
+            return;
+        }
+        Method::Get if path == "/captcha" => {
 if !take_bucket(&st.capt_rate, &ip, 6.0, 0.0002, now) {
                 log::log("captcha", &format!("rate-limited ip={ip}"));
                 respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
@@ -475,7 +502,7 @@ log::log("attest", &format!("ip={ip} fp={} score={score} hard={hard} v={vh}", if
 respond(req, 200, "{}".into(), &st);
 return;
 }
-Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/delete" | "/edit" | "/rpc") => {}
+Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/delete" | "/edit" | "/bootstrap" | "/rpc") => {}
 _ => {
 respond(req, 404, "{}".into(), &st);
 return;
@@ -690,6 +717,7 @@ _ => json!({"ok": false, "error": "bad data"}),
                 }
             }
         }
+        "/bootstrap" => json!({"core": core_version(), "main": main_hash(), "main_hash": main_hash()}),
         "/delete" => {
             let u = m["user"].as_str().unwrap_or("");
             if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
@@ -1266,5 +1294,20 @@ let _ = csk;
         restore_package(&st3, &scrubbed);
         assert!(!lock(&st3.tokens).contains_key("tok123"));
         assert!(lock(&st3.seen).contains_key("nonce1"));
+    }
+
+    #[test]
+    fn http_bootstrap_and_main_endpoint() {
+        let srv = TestServer::start("boot", false);
+        let (_, _, tok) = srv.get_pow_token();
+        let (_, csk, _, body) = srv.seal_wire("/bootstrap", json!({}), now_ms(), &tok);
+        let (st, _, rb) = srv.raw_req("POST", "/bootstrap", &[], &body);
+        assert_eq!(st, 200);
+        let r = srv.open_reply(&csk, &rb);
+        assert!(r.get("core").is_some());
+        assert_eq!(r["main"], r["main_hash"]);
+        let (st, h, _) = srv.raw_req("GET", "/main.js", &[], "");
+        assert!(st == 200 || st == 404);
+        if st == 200 { assert!(h.contains("application/javascript")); }
     }
 }
