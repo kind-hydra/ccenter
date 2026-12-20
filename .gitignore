@@ -57,3 +57,4 @@ target/
 fix.sh
 bundle.txt
 ccenter-audit-*/
+!LICENSE.txt
