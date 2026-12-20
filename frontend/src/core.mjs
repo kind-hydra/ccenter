@@ -31,11 +31,11 @@ function hardError(msg) {
   const k = document.createElement("p"); k.innerHTML = "Press <b>Ctrl+Shift+R</b> (hard refresh) to load the new core.";
   box.append(h, p, k); o.appendChild(box); document.body.appendChild(o);
 }
-async function rpc(path, payload) {
+async function rpc(path, payload, retried = false) {
   const wire = seal(sess, { path, v: CORE_VERSION, ...payload });
   const res = await vf(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...wire, tok }) });
   if (res.status === 409) { hardError("This page's core is older than the server requires."); throw new Error("core outdated"); }
-  if (res.status === 403) { const b = await res.json().catch(() => ({})); if (b.error === "security") crash(); throw new Error("HTTP 403"); }
+  if (res.status === 403) { const b = await res.json().catch(() => ({})); if (b.error === "security") { crash(); throw new Error("HTTP 403"); } if (!retried) { await getTok(false); return rpc(path, payload, true); } throw new Error("HTTP 403"); }
   if (!res.ok) throw new Error("HTTP " + res.status);
   return open(sess, await res.json(), wire.n);
 }

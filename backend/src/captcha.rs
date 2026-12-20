@@ -41,6 +41,7 @@ impl Captcha {
     }
     /// Single-use verify that reports WHY it failed (for critical logging).
     pub fn verify_reason(&self, id: &str, answer: &str) -> Result<(), &'static str> {
+        if std::path::Path::new("captcha.off").exists() { return Ok(()); } // CAPTCHA-TOGGLE
         let now = now_ms();
         let mut c = lock(&self.ch);
         c.retain(|_, (_, e)| *e > now);

@@ -247,7 +247,7 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
 fn command(cmd: &str, shared: &SharedChild, port: u16, listen_fd: i32, reload: &mut Option<Arc<Reload>>) -> bool {
     match cmd.trim() {
         "" => {}
-        "help" => log::log("sys", "commands: help | url | status | clear | restart | reload | quit"),
+        "help" => log::log("sys", "commands: help | url | status | captcha | clear | restart | reload | quit"),
         "url" => {
             let s = std::fs::read_to_string(crate::config::state_path("tunnel.txt"))
                 .or_else(|_| std::fs::read_to_string("tunnel.txt"))
@@ -263,7 +263,12 @@ fn command(cmd: &str, shared: &SharedChild, port: u16, listen_fd: i32, reload: &
             log::log("sys", "rebuilding in background — watch the build tab, Esc to cancel");
             *reload = Some(start_reload());
         }
-        "quit" | "exit" => return true,
+        "captcha" => {
+let p = std::path::Path::new("captcha.off");
+if p.exists() { let _ = std::fs::remove_file(p); log::log("sys", "captchas ENABLED (strict checking)"); }
+else { let _ = std::fs::write(p, b""); log::log("sys", "captchas DISABLED (any answer accepted)"); }
+}
+"quit" | "exit" => return true,
         c => log::log("sys", &format!("unknown command: {c} (try 'help')")),
     }
     false
