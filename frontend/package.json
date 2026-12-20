@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "mkdir -p ../docs && esbuild src/app.mjs --bundle --minify --format=iife --target=es2020 --outfile=../docs/app.js && cp static/index.html static/style.css static/favicon.ico ../docs/"
+    "build": "mkdir -p ../docs && esbuild src/core.mjs --bundle --minify --format=esm --target=es2020 --outfile=../docs/core.js && esbuild src/main.mjs --bundle --minify --format=esm --target=es2020 --outfile=../main.js && cp static/index.html static/style.css static/favicon.ico ../docs/"
   },
   "dependencies": {
     "libsodium-wrappers": "^0.7.13"
