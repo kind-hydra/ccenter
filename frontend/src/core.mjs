@@ -18,6 +18,10 @@ const sizeWrap = () => { const a = document.querySelector(".view.active"); if (a
 addEventListener("resize", sizeWrap, { passive: true });
 ["loader", "setup", "app"].forEach(id => { const el = $(id); if (el) new ResizeObserver(sizeWrap).observe(el); });
 async function vf(path, opts = {}) { return fetch(tunnel + path, { ...opts, headers: { ...(opts.headers || {}), "X-App-Hash": CORE_VERSION } }); }
+async function wasmAvailable() {
+if (typeof WebAssembly !== "object" || typeof WebAssembly.instantiate !== "function") return false;
+try { await WebAssembly.instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])); return true; } catch (_) { return false; }
+}
 function hardError(msg) {
   const o = document.createElement("div");
   o.style.cssText = "position:fixed;inset:0;background:#0b0d10;color:#fff;display:flex;align-items:center;justify-content:center;z-index:2147483647;font:16px/1.5 system-ui;text-align:center;padding:24px";
@@ -70,7 +74,11 @@ async function boot() {
   try {
     sizeWrap();
     stage("Starting", "Loading cryptography"); setBar(15);
-    await init(); sess = newSession();
+    const wasmOk = await wasmAvailable();
+if (!wasmOk) { log("WASM unavailable — pure-JS (asm.js) crypto fallback; PoW will be slower"); stage("Starting", "JS crypto fallback (slower)"); }
+const started = await Promise.race([init().then(() => true).catch(() => false), sleep(20000).then(() => false)]);
+if (!started) { hardError("Crypto engine failed to start: WebAssembly is blocked and the JS fallback did not load. Enable WebAssembly (or use a current browser), then Ctrl+Shift+R."); return; }
+sess = newSession();
     await connect();
     stage("Connecting", "Bootstrapping UI"); setBar(85);
     try { const att = await assess(); vf("/attest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...att, v: CORE_VERSION }) }).catch(() => {}); } catch (_) {}
