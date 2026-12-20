@@ -241,7 +241,6 @@ fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>, handoff: Ar
             Ok(None) | Err(_) => std::thread::sleep(std::time::Duration::from_millis(2)),
         }
     }
-    Ok(())
 }
 pub fn serve(listener: std::net::TcpListener, origin: String, sk: box_::SecretKey, app_hash: String, shutdown: Arc<AtomicBool>, handoff: Arc<Handoff>) -> Result<()> {
     log::log("rpc", &format!("listening on http://127.0.0.1 (app hash {app_hash})"));
