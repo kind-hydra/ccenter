@@ -501,9 +501,10 @@ fn render(text: &str) -> Vec<u8> {
         }
     }
 
-    // Real foreground characters: high contrast, moderately rotated & jittered.
+    // Real foreground positions first, so semi-transparent fakes can ring them.
     let nc = text.chars().count().max(1);
     let step = (W as f32 - 44.0) / nc as f32;
+    let mut spots: Vec<(char, f32, f32, f32, f32, [u8; 3])> = Vec::new();
     for (i, ch) in text.chars().enumerate() {
         let cx = 28.0 + i as f32 * step + (rng.f32() - 0.5) * 8.0;
         let cy = H as f32 * 0.5 + (rng.f32() - 0.5) * 14.0;
@@ -512,7 +513,29 @@ fn render(text: &str) -> Vec<u8> {
         let r = (rng.f32() * 40.0) as u8;
         let g = (rng.f32() * 36.0) as u8;
         let b = (rng.f32() * 48.0) as u8;
-        draw_rotated_glyph(&mut img, ch, font, scale, cx, cy, angle, [r, g, b], 0.97, false);
+        spots.push((ch, cx, cy, scale, angle, [r, g, b]));
+    }
+    // Slightly-transparent fake letters around each real one: humans see faded
+    // ghosts to ignore; OCR/VLMs transcribe them as extra characters.
+    for &(_, cx, cy, scale, _, _) in &spots {
+        let n = 1 + (rng.next_u32() % 2);
+        for _ in 0..n {
+            let ch = ALPHA[(rng.next_u32() as usize) % ALPHA.len()] as char;
+            let ang = rng.f32() * std::f32::consts::TAU;
+            let dist = 20.0 + rng.f32() * 14.0; // stay clear of the real stroke core
+            let fx = (cx + ang.cos() * dist).clamp(10.0, W as f32 - 10.0);
+            let fy = (cy + ang.sin() * dist * 0.8).clamp(10.0, H as f32 - 10.0);
+            let fscale = scale * (0.5 + rng.f32() * 0.22);
+            let fangle = (rng.f32() - 0.5) * 1.4;
+            let shade = (110.0 + rng.f32() * 50.0) as u8;
+            let col = [shade, shade.saturating_add(6), shade.saturating_add(12)];
+            let alpha = 0.30 + rng.f32() * 0.12; // visibly faded vs the real 0.97
+            draw_rotated_glyph(&mut img, ch, font, fscale, fx, fy, fangle, col, alpha, false);
+        }
+    }
+    // Real characters drawn last so they stay crisp and dominant over the fakes.
+    for (ch, cx, cy, scale, angle, col) in spots {
+        draw_rotated_glyph(&mut img, ch, font, scale, cx, cy, angle, col, 0.97, false);
     }
 
     // Light crossing segments on top to break clean stroke continuity for OCR.

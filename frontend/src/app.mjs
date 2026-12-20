@@ -158,7 +158,7 @@ if ($("import-id") && $("import-file")) {
 $("import-id").onclick = () => $("import-file").click();
 $("import-file").onchange = () => { const f = $("import-file").files[0]; if (f) restoreFromFile(f); $("import-file").value = ""; };
 }
-$("captcha-refresh").onclick = loadCaptcha;
+const cr = $("captcha-refresh"); if (cr) cr.remove(); const ci = $("captcha-img"); if (ci) { ci.style.cursor = "pointer"; ci.title = "Click for a new captcha"; ci.onclick = loadCaptcha; }
 $("create").onclick = create;
 $("username").addEventListener("keydown", e => { if (e.key === "Enter") $("to-captcha").click(); });
 }

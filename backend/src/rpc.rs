@@ -3,7 +3,9 @@ use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
 use sodiumoxide::crypto::box_;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::net::IpAddr;
+use std::time::Duration;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -39,6 +41,7 @@ tok_rate: Mutex<HashMap<String, (f64, i64)>>,
 reg_rate: Mutex<HashMap<String, (u32, i64)>>,
 captcha: Arc<Captcha>,
 chat: Arc<Chat>,
+    tor_exits: Mutex<HashSet<IpAddr>>,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 m.lock().unwrap_or_else(|e| e.into_inner())
@@ -187,8 +190,9 @@ capt_rate: Mutex::new(HashMap::new()),
 tok_rate: Mutex::new(HashMap::new()),
 reg_rate: Mutex::new(HashMap::new()),
 captcha,
-chat,
-})
+        chat,
+        tor_exits: Mutex::new(HashSet::new()),
+    })
 }
 fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>) -> Result<()> {
 let server = Server::from_listener(listener, None).map_err(|e| anyhow::anyhow!("server: {e}"))?;
@@ -234,11 +238,45 @@ std::thread::sleep(std::time::Duration::from_millis(200));
 }
 let trust_cf = std::env::var("TUNNEL").map(|v| v == "cf").unwrap_or(false);
 let st = make_state(origin, sk, trust_cf, chat, Arc::new(Captcha::new()), app_hash, shutdown);
+    spawn_tor_refresh(st.clone());
 serve_with_state(listener, st)
 }
+fn spawn_tor_refresh(st: Arc<State>) {
+    std::thread::spawn(move || loop {
+        match ureq::get("https://check.torproject.org/torbulkexitlist")
+            .timeout(Duration::from_secs(20))
+            .call()
+        {
+            Ok(r) => match r.into_string() {
+                Ok(body) => {
+                    let set: HashSet<IpAddr> =
+                        body.lines().filter_map(|l| l.trim().parse().ok()).collect();
+                    if set.is_empty() {
+                        log::log("tor", "exit list empty — keeping previous");
+                    } else {
+                        let n = set.len();
+                        *lock(&st.tor_exits) = set;
+                        log::log("tor", &format!("exit list loaded: {n} nodes"));
+                    }
+                }
+                Err(e) => log::log("tor", &format!("exit list read failed: {e}")),
+            },
+            Err(e) => log::log("tor", &format!("exit list fetch failed (keeping last): {e}")),
+        }
+        std::thread::sleep(Duration::from_secs(1800));
+    });
+}
+
 fn handle(mut req: tiny_http::Request, st: Arc<State>) {
 let now = now_ms();
 let ip = client_ip(&req, st.trust_cf);
+    if let Ok(addr) = ip.parse::<IpAddr>() {
+        if lock(&st.tor_exits).contains(&addr) {
+            log::log("rpc", &format!("tor-blocked ip={ip}"));
+            respond(req, 403, "{\"error\":\"tor\"}".into(), &st);
+            return;
+        }
+    }
 let url = req.url().to_string();
 let path = url.split('?').next().unwrap_or("").to_string();
 if *req.method() == Method::Options {
@@ -645,7 +683,8 @@ server_pk: box_::PublicKey,
 captcha: Arc<Captcha>,
 app_hash: String,
 shutdown: Arc<AtomicBool>,
-_dir: TempDir,
+        st: Arc<State>,
+        _dir: TempDir,
 }
 impl TestServer {
 fn start(label: &str, trust_cf: bool) -> Self {
@@ -659,10 +698,11 @@ let shutdown = Arc::new(AtomicBool::new(false));
 let st = make_state("https://kind-hydra.github.io".into(), server_sk, trust_cf, chat, captcha.clone(), app_hash.clone(), shutdown.clone());
 let listener = TcpListener::bind("127.0.0.1:0").unwrap();
 let addr = listener.local_addr().unwrap();
-std::thread::spawn(move || {
-let _ = serve_with_state(listener, st);
-});
-Self { addr, server_pk, captcha, app_hash, shutdown, _dir: dir }
+let st_keep = st.clone();
+        std::thread::spawn(move || {
+            let _ = serve_with_state(listener, st);
+        });
+Self { addr, server_pk, captcha, app_hash, shutdown, st: st_keep, _dir: dir }
 }
 fn raw_req(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String, String) {
 let mut stream = TcpStream::connect(self.addr).unwrap();
@@ -1062,4 +1102,19 @@ assert_eq!(st, 429);
 assert!(rb.contains("rate"));
 let _ = csk;
 }
+
+    #[test]
+    fn http_blocks_tor_exit_nodes_only() {
+        let srv = TestServer::start("tor", false);
+        let tor_ip = "203.0.113.66";
+        srv.st.tor_exits.lock().unwrap().insert(tor_ip.parse().unwrap());
+        let (st, _, b) = srv.raw_req("GET", "/health", &[("X-Forwarded-For", tor_ip)], "");
+        assert_eq!(st, 403);
+        assert!(b.contains("tor"));
+        assert_eq!(srv.raw_req("OPTIONS", "/rpc", &[("X-Forwarded-For", tor_ip)], "").0, 403);
+        let (st, _, _) = srv.raw_req("GET", "/health", &[("X-Forwarded-For", "198.51.100.7")], "");
+        assert_eq!(st, 200);
+        srv.st.tor_exits.lock().unwrap().clear();
+        assert_eq!(srv.raw_req("GET", "/health", &[("X-Forwarded-For", tor_ip)], "").0, 200);
+    }
 }
