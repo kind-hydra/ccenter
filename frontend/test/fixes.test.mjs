@@ -102,9 +102,9 @@ test("ui: media renders below the timestamp line", () => {
   assert.match(main, /\.msg \.filechip\{display:flex/);
   assert.match(main, /\.msg \.media\{display:block/);
 });
-test("ui: pending is full grayscale, snaps to normal on ack", () => {
-  assert.match(main, /\.msg\.pending\{filter:grayscale\(1\)\}/);
-  assert.doesNotMatch(main, /\.msg\.pending\{[^}]*opacity:\.72/);
+test("ui: pending is muted blue (saturate), snaps to normal on ack", () => {
+  assert.match(main, /\.msg\.pending\{filter:saturate\(\.5\)\}/);
+  assert.doesNotMatch(main, /\.msg\.pending\{[^}]*grayscale\(1\)/);
   assert.match(main, /node\.classList\.remove\("pending"\)/);
 });
 test("ui: file chip downloads via blob (cross-origin safe)", () => {
