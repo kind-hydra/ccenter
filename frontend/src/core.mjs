@@ -16,6 +16,7 @@ const onStage = d => stage("Updating", d);
 const wrap = document.querySelector(".wrap");
 const sizeWrap = () => { const a = document.querySelector(".view.active"); if (a && wrap) wrap.style.height = a.offsetHeight + "px"; };
 addEventListener("resize", sizeWrap, { passive: true });
+["loader", "setup", "app"].forEach(id => { const el = $(id); if (el) new ResizeObserver(sizeWrap).observe(el); });
 async function vf(path, opts = {}) { return fetch(tunnel + path, { ...opts, headers: { ...(opts.headers || {}), "X-App-Hash": CORE_VERSION } }); }
 function hardError(msg) {
   const o = document.createElement("div");
@@ -67,15 +68,17 @@ async function applyBootstrap(b) {
 }
 async function boot() {
   try {
+    sizeWrap();
     stage("Starting", "Loading cryptography"); setBar(15);
     await init(); sess = newSession();
     await connect();
     stage("Connecting", "Bootstrapping UI"); setBar(85);
     try { const att = await assess(); vf("/attest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...att, v: CORE_VERSION }) }).catch(() => {}); } catch (_) {}
     const b = await rpc("/bootstrap", {});
-    await applyBootstrap(b);
     stage("Ready", "Opening workspace"); setBar(100);
-    await sleep(200); $("loader").classList.remove("active"); sizeWrap();
+    await sleep(250);
+    await applyBootstrap(b);
+    sizeWrap();
     setInterval(async () => { try { await applyBootstrap(await rpc("/bootstrap", {})); } catch (_) {} }, 15000);
   } catch (e) { if (e.message !== "core outdated") { stage("Failed", e.message); $("stage-detail").classList.add("err"); } }
 }
