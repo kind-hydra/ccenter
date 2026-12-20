@@ -144,9 +144,12 @@ test("send: optimistic build is guarded so media always sends", () => {
   assert.match(main, /try\{ node=buildMsg\(tmp\); \}catch\(e\)/);
 });
 test("send: un-dims on server ack (r.ok), not only on echo", () => {
-  const ack = main.indexOf('node.classList.remove("pending")');
-  const rpc = main.indexOf('await rpc("/send"');
-  assert.ok(ack > rpc, "un-dim must follow the /send ack");
+  const start = main.indexOf("async function send(");
+  const end = main.indexOf("async function upload(", start);
+  const body = main.slice(start, end > start ? end : undefined);
+  const ack = body.indexOf('node.classList.remove("pending")');
+  const rpc = body.indexOf('await rpc("/send"');
+  assert.ok(start > -1 && rpc > -1 && ack > rpc, "un-dim must follow the /send ack within send()");
 });
 test("poll: advances lastId before render and isolates per-message errors", () => {
   assert.match(main, /for\(const m of \(data\.msgs\|\|\[\]\)\)\{ lastId=Math\.max\(lastId,m\.id\); try\{/);
