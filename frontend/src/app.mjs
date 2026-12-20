@@ -1,20 +1,9 @@
 function __setStaticSVG(el, markup) {
   const s = String(markup);
-  try {
-    const doc = new DOMParser().parseFromString(s, "image/svg+xml");
-    const root = doc.documentElement;
-    if (doc.querySelector("parsererror") || !root || root.nodeName.toLowerCase() !== "svg") { el.textContent = s; return; }
-    doc.querySelectorAll("script,foreignObject").forEach(n => n.remove());
-    const w = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    while (w.nextNode()) {
-      const n = w.currentNode;
-      for (const a of [...n.attributes]) {
-        const nm = a.name.toLowerCase();
-        if (nm.startsWith("on") || (/^(href|xlink:href|src)$/.test(nm) && /^\s*javascript:/i.test(a.value))) n.removeAttribute(a.name);
-      }
-    }
-    el.replaceChildren(document.importNode(root, true));
-  } catch (_) { el.textContent = s; }
+  const img = document.createElement("img");
+  img.alt = ""; img.width = 22; img.height = 22;
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+  el.replaceChildren(img);
 }
 // LEGACY: superseded by core.mjs + main.mjs (kept for reference; live gate accepts both versions).
 import { init, newSession, seal, open } from "./secure.mjs";

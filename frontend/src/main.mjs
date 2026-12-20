@@ -1,20 +1,9 @@
 function __setStaticSVG(el, markup) {
   const s = String(markup);
-  try {
-    const doc = new DOMParser().parseFromString(s, "image/svg+xml");
-    const root = doc.documentElement;
-    if (doc.querySelector("parsererror") || !root || root.nodeName.toLowerCase() !== "svg") { el.textContent = s; return; }
-    doc.querySelectorAll("script,foreignObject").forEach(n => n.remove());
-    const w = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    while (w.nextNode()) {
-      const n = w.currentNode;
-      for (const a of [...n.attributes]) {
-        const nm = a.name.toLowerCase();
-        if (nm.startsWith("on") || (/^(href|xlink:href|src)$/.test(nm) && /^\s*javascript:/i.test(a.value))) n.removeAttribute(a.name);
-      }
-    }
-    el.replaceChildren(document.importNode(root, true));
-  } catch (_) { el.textContent = s; }
+  const img = document.createElement("img");
+  img.alt = ""; img.width = 22; img.height = 22;
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(s);
+  el.replaceChildren(img);
 }
 let $, sleep, tunnel, stage, setBar, log, crash, sizeWrap, b64, onStage, rpc, vf;
 let isValidIdentity, saveIdentity, loadIdentity, clearIdentity, exportIdentityFile, requestBrowserPersist;
@@ -31,7 +20,7 @@ function detectKind(f){ const t=(f.type||"").toLowerCase(); if(t.startsWith("ima
 function injectStyle(){ if(document.getElementById("cc-extra-style"))return; const s=document.createElement("style"); s.id="cc-extra-style"; s.textContent=`#captcha-img{width:100%;height:auto;display:block;border-radius:8px}
 .msg .del{background:none;border:none;cursor:pointer;opacity:.45;font-size:12px;margin-left:6px}
 .filechip{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #d0d7de;border-radius:8px;text-decoration:none;color:inherit;background:#f6f8fa;margin-top:4px;max-width:100%}
-.filechip .ficon{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.filechip .ficon svg{width:22px;height:22px;display:block}
+.filechip .ficon{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.filechip .ficon svg,.filechip .ficon img{width:22px;height:22px;display:block}
 .filechip .fname{font-weight:600;word-break:break-all}.filechip .fext{font-size:11px;text-transform:uppercase;background:#eaeef2;border-radius:4px;padding:1px 5px;color:#57606a}
 .msg .deleted{font-style:italic;color:#9aa0a6;opacity:.75}.msg .deleted.img{background:#e6e6e6;padding:10px;border-radius:6px;display:inline-block}
 .ctx{position:fixed;z-index:2147483647;background:#fff;border:1px solid #d0d7de;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.15);padding:4px;display:flex;flex-direction:column;min-width:130px}

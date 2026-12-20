@@ -189,3 +189,18 @@ test("reconcile: replacement node does not replay entry animation", () => {
 test("poll: unchanged updates are not re-applied (no per-second media rebuild)", () => {
   assert.match(main, /prev\.edit_ts===m\.edit_ts&&prev\.text===m\.text\)continue;applyUpdate/);
 });
+
+// cc-svg-img-tests
+test("helper: static SVG renders as <img> data URL, never dumps markup as text", () => {
+  for (const f of ["main.mjs", "app.mjs", "core.mjs"]) {
+    const s = src(f);
+    if (s.includes("function __setStaticSVG")) {
+      assert.match(s, /data:image\/svg\+xml/, f);
+      assert.doesNotMatch(s, /el\.textContent = s/, f);
+      assert.doesNotMatch(s, /new DOMParser/, f);
+    }
+  }
+});
+test("ui: file-chip <img> icon is sized 22px", () => {
+  assert.match(main, /\.ficon img\{width:22px/);
+});
