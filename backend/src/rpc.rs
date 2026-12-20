@@ -289,12 +289,13 @@ fn core_version() -> String {
         .or_else(|| std::fs::read_to_string(config::state_path("core.version")).ok())
         .map(|s| s.trim().to_string()).unwrap_or_default()
 }
-fn main_hash() -> String {
-    match std::fs::read(config::state_path("main.js")) {
-        Ok(b) => sodiumoxide::crypto::hash::hash(&b).as_ref().iter().map(|x| format!("{x:02x}")).collect(),
-        Err(_) => String::new(),
-    }
+fn sha256_hex(b: &[u8]) -> String {
+    sodiumoxide::crypto::hash::sha256::hash(b).as_ref().iter().map(|x| format!("{x:02x}")).collect()
 }
+fn main_hash() -> String {
+    std::fs::read(config::state_path("main.js")).map(|b| sha256_hex(&b)).unwrap_or_default()
+}
+
 
 fn handle(mut req: tiny_http::Request, st: Arc<State>) {
 let now = now_ms();
@@ -1309,5 +1310,12 @@ let _ = csk;
         let (st, h, _) = srv.raw_req("GET", "/main.js", &[], "");
         assert!(st == 200 || st == 404);
         if st == 200 { assert!(h.contains("application/javascript")); }
+    }
+
+    #[test]
+    fn sha256_hex_matches_known_vector() {
+        crate::crypto::init();
+        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(sha256_hex(b"").len(), 64);
     }
 }
