@@ -1,17 +1,59 @@
-node_modules/
-frontend/node_modules/
-backend/target/
+# default-deny: everything is ignored unless explicitly whitelisted below
+*
+
+# --- directory skeleton (git won't descend into ignored dirs) ---
+!backend/
+!frontend/
+!frontend/src/
+!frontend/static/
+!frontend/test/
+!docs/
+
+# --- backend: compile essentials ---
+!backend/Cargo.toml
+!backend/Cargo.lock
+!backend/src/
+!backend/src/*.rs
+!backend/src/font.ttf
+
+# --- frontend: sources, static assets, dependency manifests ---
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/src/*.mjs
+!frontend/static/index.html
+!frontend/static/style.css
+!frontend/static/favicon.ico
+!frontend/test/*.mjs
+
+# --- deployed Pages artifact (regenerable, but Pages serves /docs from main) ---
+!docs/app.js
+!docs/index.html
+!docs/style.css
+!docs/favicon.ico
+
+# --- runtime contract + hand-written tools ---
+!ccenter.toml
+!version.hash
+!package.json
+!package-lock.json
+!README.md
+!supervise.sh
+!sync-version.sh
+!.gitignore
+
+# --- hard deny: never commit these, even if a broad ! rule is added later ---
 keys/
-tunnel.txt
-chat_state.zst
-chat_state.json
-media/
-tunnel.log
-supervisor.log
-operator.key
-serveo_known_hosts
-chat_state.zst.tmp
-fix.sh
-bundle.txt
 *.key
 .env
+serveo_known_hosts
+chat_state.zst
+chat_state.json
+chat_state.zst.tmp
+media/
+*.log
+tunnel.txt
+node_modules/
+target/
+fix.sh
+bundle.txt
+ccenter-audit-*/
