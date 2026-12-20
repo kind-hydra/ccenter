@@ -196,7 +196,7 @@ pub fn run(shutdown: Arc<AtomicBool>, shared: SharedChild, port: u16, listen_fd:
             let off = if back == 0 { total.saturating_sub(h) } else { total.saturating_sub(h).saturating_sub(back as usize) };
             let lines: Vec<Line> = filtered.iter().skip(off).take(h).map(|e| {
                 let c = match e.level { log::Level::Error => Color::Red, log::Level::Warn => Color::Yellow, _ => Color::Gray };
-                Line::from(vec![Span::styled(format!("[{}] ", e.tag), Style::default().fg(Color::DarkGray)), Span::styled(e.msg.clone(), Style::default().fg(c))])
+                Line::from(vec![Span::styled(format!("{} [{}] ", log::fmt_time(e.ts), e.tag), Style::default().fg(Color::DarkGray)), Span::styled(e.msg.clone(), Style::default().fg(c))])
             }).collect();
             f.render_widget(Paragraph::new(lines), ch[2]);
             f.render_widget(Paragraph::new(Line::from(vec![Span::styled("> ", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)), Span::raw(input.clone()),

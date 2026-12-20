@@ -2,7 +2,7 @@ use std::sync::{Mutex, OnceLock};
 #[derive(Clone, Copy, PartialEq)]
 pub enum Level { Info, Warn, Error }
 #[derive(Clone)]
-pub struct Entry { pub tag: String, pub msg: String, pub level: Level }
+pub struct Entry { pub tag: String, pub msg: String, pub level: Level, pub ts: i64 }
 static STORE: OnceLock<Mutex<Vec<Entry>>> = OnceLock::new();
 static ALERT: OnceLock<Mutex<Option<(String, String)>>> = OnceLock::new();
 fn store() -> &'static Mutex<Vec<Entry>> { STORE.get_or_init(|| Mutex::new(Vec::new())) }
@@ -10,10 +10,12 @@ fn alert() -> &'static Mutex<Option<(String, String)>> { ALERT.get_or_init(|| Mu
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 pub fn log(tag: &str, msg: &str) {
     let msg = sanitize(msg);
+    if msg.is_empty() { return; }
     let level = classify(tag, &msg);
+    let ts = now_ms();
     if level == Level::Error { *lock(alert()) = Some((tag.to_string(), msg.clone())); }
     let mut s = lock(store());
-    s.push(Entry { tag: tag.to_string(), msg, level });
+    s.push(Entry { tag: tag.to_string(), msg, level, ts });
     if s.len() > 5000 { let n = s.len() - 5000; s.drain(0..n); }
 }
 pub fn snapshot() -> Vec<Entry> { lock(store()).clone() }
@@ -28,11 +30,16 @@ fn sanitize(msg: &str) -> String {
     }
     out.trim().to_string()
 }
+fn now_ms() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as i64 }
+pub fn fmt_time(ms: i64) -> String { let s = (ms / 1000).rem_euclid(86400); format!("{:02}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60) }
 fn classify(tag: &str, msg: &str) -> Level {
-    if tag == "fail" || msg.contains("bad-mac") || msg.contains("rate-limited") || msg.contains("pow-fail") || msg.contains("failed") || msg.contains("ERR") { Level::Error }
-    else if msg.contains("WRN") || msg.contains("retry") || msg.contains("restarting") { Level::Warn }
-    else { Level::Info }
+const ERR: &[&str] = &["bad-mac", "replay", "stale-ts", "path-mismatch", "pow-fail", "failed", "ERR"];
+const WARN: &[&str] = &["bad-token", "bad-origin", "tor-blocked", "reg-limit", "rate-limited", "mismatch", "unavailable", "mlockall", "WRN", "retry", "restarting", "denied"];
+if tag == "fail" || ERR.iter().any(|k| msg.contains(k)) { Level::Error }
+else if WARN.iter().any(|k| msg.contains(k)) { Level::Warn }
+else { Level::Info }
 }
+
 
 pub fn tail_file(path: &'static str, tag: &'static str) {
     std::thread::spawn(move || {
@@ -89,5 +96,19 @@ mod tests {
         clear();
         assert!(take_alert().is_none());
         assert!(snapshot().is_empty());
+    }
+
+    #[test]
+    fn classify_security_and_degradation() {
+        assert!(matches!(classify("rpc", "bad-token ip=1.2.3.4 path=/bootstrap"), Level::Warn));
+        assert!(matches!(classify("sys", "mlockall unavailable (raise RLIMIT_MEMLOCK)"), Level::Warn));
+        assert!(matches!(classify("rpc", "replay ip=1.2.3.4"), Level::Error));
+        assert!(matches!(classify("rpc", "tor-blocked ip=1.2.3.4"), Level::Warn));
+        assert!(matches!(classify("rpc", "bad-mac ip=1.2.3.4"), Level::Error));
+    }
+    #[test]
+    fn fmt_time_utc() {
+        assert_eq!(fmt_time(0), "00:00:00");
+        assert_eq!(fmt_time(3_661_000), "01:01:01");
     }
 }
