@@ -32,7 +32,7 @@ s.textContent = `#captcha-img{width:100%;height:auto;display:block;border-radius
 .msg .del{background:none;border:none;cursor:pointer;opacity:.45;font-size:12px;margin-left:6px}
 .msg .del:hover{opacity:1}
 .filechip{display:inline-flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid #d0d7de;border-radius:8px;text-decoration:none;color:inherit;background:#f6f8fa;margin-top:4px;max-width:100%}
-.filechip .ficon{font-size:20px;line-height:1}
+.filechip .ficon{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}.filechip .ficon svg{width:22px;height:22px;display:block}
 .filechip .fname{font-weight:600;word-break:break-all}
 .filechip .fext{font-size:11px;text-transform:uppercase;background:#eaeef2;border-radius:4px;padding:1px 5px;color:#57606a}
 .msg .deleted{font-style:italic;color:#9aa0a6;opacity:.75}
@@ -137,8 +137,59 @@ $("setuperr").textContent = "could not read identity file";
 }
 }
 const MEDIA_ID_RE = /^[0-9a-f]{1,64}$/i;
-const FILE_ICONS = { txt:"📄", md:"📄", log:"📄", pdf:"📕", rtf:"📄", csv:"📊", xls:"📊", xlsx:"📊", doc:"📝", docx:"📝", ppt:"📽️", pptx:"📽️", lua:"🌙", luau:"🌙", js:"🟨", mjs:"🟨", cjs:"🟨", jsx:"🟨", ts:"🟦", tsx:"🟦", java:"☕", jar:"☕", class:"☕", zig:"⚡", c:"🔧", h:"🔧", cpp:"🔧", cc:"🔧", cxx:"🔧", hpp:"🔧", rs:"🦀", go:"🐹", py:"🐍", rb:"💎", php:"🐘", swift:"🐦", kt:"🟪", json:"🧾", xml:"🧾", yml:"🧾", yaml:"🧾", toml:"🧾", ini:"🧾", zip:"🗜️", gz:"🗜️", tar:"🗜️", "7z":"🗜️", rar:"🗜️", exe:"⚙️", dll:"⚙️", so:"⚙️", bin:"⚙️", iso:"💿", png:"🖼️", jpg:"🖼️", jpeg:"🖼️", gif:"🖼️", webp:"🖼️", svg:"🖼️", bmp:"🖼️", mp3:"🎵", wav:"🎵", ogg:"🎵", flac:"🎵", m4a:"🎵", mp4:"🎬", webm:"🎬", mkv:"🎬", mov:"🎬", avi:"🎬", html:"🌐", htm:"🌐", css:"🎨", scss:"🎨", sh:"🖥️", bash:"🖥️", ps1:"🖥️", bat:"🖥️", sql:"🗃️", db:"🗃️", sqlite:"🗃️", wasm:"🧩", ipynb:"📓" };
-const fileIcon = name => FILE_ICONS[(name.split(".").pop() || "").toLowerCase()] || "📦";
+const badgeSvg = (bg, label, fg = "#fff", fs = 8) => `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="2.5" width="19" height="19" rx="4" fill="${bg}"/><text x="12" y="15.5" text-anchor="middle" font-family="ui-sans-serif,system-ui,Segoe UI,Roboto,Arial,sans-serif" font-size="${fs}" font-weight="700" fill="${fg}">${label}</text></svg>`;
+const docSvg = (accent, inner) => `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M6 2h8l4 4v16H6z" fill="#f6f8fa" stroke="${accent}" stroke-width="1.3"/><path d="M14 2v4h4" fill="none" stroke="${accent}" stroke-width="1.3"/>${inner}</svg>`;
+const docLines = a => `<g stroke="${a}" stroke-width="1.2" stroke-linecap="round"><line x1="9" y1="11" x2="15" y2="11"/><line x1="9" y1="14" x2="15" y2="14"/><line x1="9" y1="17" x2="13" y2="17"/></g>`;
+const SVG = {
+code: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="#57606a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-5 6 5 6M16 6l5 6-5 6"/><line x1="13.5" y1="4" x2="10.5" y2="20" stroke="#9aa0a6" stroke-width="1.6"/></svg>`,
+image: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="4" width="18" height="16" rx="2" fill="#e8f0fe" stroke="#4285f4" stroke-width="1.3"/><circle cx="8.5" cy="9" r="1.8" fill="#fbbc04"/><path d="M4.5 18.5l5-6 4 4 3-3 4 5z" fill="#34a853"/></svg>`,
+audio: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M9 17.5V6l9-2v11.5" fill="none" stroke="#7b1fa2" stroke-width="1.8" stroke-linejoin="round"/><circle cx="6.8" cy="17.5" r="2.6" fill="#7b1fa2"/><circle cx="15.8" cy="15.5" r="2.6" fill="#7b1fa2"/></svg>`,
+video: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="#263238"/><path d="M10 9l6 3-6 3z" fill="#fff"/><g fill="#90a4ae"><rect x="4.5" y="6.5" width="2" height="2"/><rect x="4.5" y="15.5" width="2" height="2"/><rect x="17.5" y="6.5" width="2" height="2"/><rect x="17.5" y="15.5" width="2" height="2"/></g></svg>`,
+archive: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="4" width="18" height="4.5" rx="1" fill="#8d6e63"/><rect x="4.5" y="8.5" width="15" height="12" rx="1.5" fill="#a1887f"/><rect x="11" y="9.5" width="2" height="2" fill="#5d4037"/><rect x="11" y="12.5" width="2" height="2" fill="#5d4037"/><rect x="10.5" y="15" width="3" height="3.5" rx="0.6" fill="#5d4037"/></svg>`,
+chip: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="#57606a"/><rect x="9.5" y="9.5" width="5" height="5" rx="1" fill="#9aa0a6"/><g stroke="#57606a" stroke-width="1.6" stroke-linecap="round"><line x1="9" y1="3.5" x2="9" y2="6"/><line x1="12" y1="3.5" x2="12" y2="6"/><line x1="15" y1="3.5" x2="15" y2="6"/><line x1="9" y1="18" x2="9" y2="20.5"/><line x1="12" y1="18" x2="12" y2="20.5"/><line x1="15" y1="18" x2="15" y2="20.5"/><line x1="3.5" y1="9" x2="6" y2="9"/><line x1="3.5" y1="12" x2="6" y2="12"/><line x1="3.5" y1="15" x2="6" y2="15"/><line x1="18" y1="9" x2="20.5" y2="9"/><line x1="18" y1="12" x2="20.5" y2="12"/><line x1="18" y1="15" x2="20.5" y2="15"/></g></svg>`,
+term: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="2.5" y="4" width="19" height="16" rx="2" fill="#1e1e1e"/><path d="M6.5 9l3 3-3 3" fill="none" stroke="#4af626" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><line x1="12" y1="15" x2="17" y2="15" stroke="#4af626" stroke-width="1.7" stroke-linecap="round"/></svg>`,
+db: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M5 6v12c0 1.66 3.13 3 7 3s7-1.34 7-3V6" fill="#4a86b8"/><ellipse cx="12" cy="6" rx="7" ry="3" fill="#336791"/><path d="M5 12c0 1.66 3.13 3 7 3s7-1.34 7-3" fill="none" stroke="#336791" stroke-width="1.2"/></svg>`,
+disc: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="9" fill="#cfd8dc" stroke="#90a4ae" stroke-width="1.2"/><circle cx="12" cy="12" r="3.2" fill="#eceff1" stroke="#90a4ae"/><circle cx="12" cy="12" r="1" fill="#78909c"/></svg>`,
+sheet: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M6 2h8l4 4v16H6z" fill="#e6f4ea" stroke="#188038" stroke-width="1.3"/><path d="M14 2v4h4" fill="none" stroke="#188038" stroke-width="1.3"/><g stroke="#188038" stroke-width="1"><line x1="8.5" y1="11" x2="15.5" y2="11"/><line x1="8.5" y1="14" x2="15.5" y2="14"/><line x1="8.5" y1="17" x2="15.5" y2="17"/><line x1="12" y1="10" x2="12" y2="18"/></g></svg>`,
+braces: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><text x="12" y="16.5" text-anchor="middle" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="12" font-weight="700" fill="#57606a">{ }</text></svg>`,
+lua: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="9.5" fill="#000080"/><circle cx="15" cy="9" r="3.4" fill="#fff"/><circle cx="15" cy="9" r="1.3" fill="#000080"/><circle cx="19.5" cy="4.5" r="1.6" fill="#000080"/></svg>`,
+luau: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="9.5" fill="#3b3bff"/><circle cx="15" cy="9" r="3.4" fill="#fff"/><circle cx="15" cy="9" r="1.3" fill="#3b3bff"/><circle cx="19.5" cy="4.5" r="1.6" fill="#3b3bff"/></svg>`,
+java: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M7.5 10.5h8v4.5a3.5 3.5 0 0 1-3.5 3.5h-1a3.5 3.5 0 0 1-3.5-3.5z" fill="#5382a1"/><path d="M15.5 11.5h1.2a2.1 2.1 0 0 1 0 4.2h-1.2" fill="none" stroke="#5382a1" stroke-width="1.5"/><path d="M10 3.5c-1.2 1.4 1.2 2 0 3.4M13 3c-1.2 1.4 1.2 2 0 3.4" fill="none" stroke="#f89820" stroke-width="1.5" stroke-linecap="round"/><line x1="6.5" y1="20.5" x2="16.5" y2="20.5" stroke="#5382a1" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+zig: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M13.5 2L5 13h6l-1.5 9L19 10h-6z" fill="#f7a41d"/></svg>`,
+py: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="12.5" height="12.5" rx="3" fill="#3776ab"/><rect x="8.5" y="8.5" width="12.5" height="12.5" rx="3" fill="#ffd43b"/><circle cx="7" cy="7" r="1.1" fill="#fff"/><circle cx="17" cy="17" r="1.1" fill="#3776ab"/></svg>`,
+rb: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M12 2.5l7 5-2 13H7l-2-13z" fill="#cc342d"/><path d="M12 2.5l-2.5 5h5zM7 20.5l2.5-13M17 20.5l-2.5-13M5 7.5h14" stroke="#a02020" stroke-width="0.9" fill="none"/></svg>`,
+html: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M4 3h16l-1.5 17L12 22l-6.5-2z" fill="#e34f26"/><path d="M12 5.5v14.5l5-1.5 1.2-13z" fill="#ef652a"/><text x="12" y="15" text-anchor="middle" font-family="ui-sans-serif,system-ui,Arial,sans-serif" font-size="8.5" font-weight="700" fill="#fff">5</text></svg>`,
+css: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M4 3h16l-1.5 17L12 22l-6.5-2z" fill="#1572b6"/><path d="M12 5.5v14.5l5-1.5 1.2-13z" fill="#33a9dc"/><text x="12" y="15" text-anchor="middle" font-family="ui-sans-serif,system-ui,Arial,sans-serif" font-size="8.5" font-weight="700" fill="#fff">3</text></svg>`,
+pdf: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M6 2h8l4 4v16H6z" fill="#fdecea" stroke="#d93025" stroke-width="1.3"/><path d="M14 2v4h4" fill="none" stroke="#d93025" stroke-width="1.3"/><text x="12" y="17" text-anchor="middle" font-family="ui-sans-serif,system-ui,Arial,sans-serif" font-size="6.5" font-weight="700" fill="#d93025">PDF</text></svg>`
+};
+const FILE_SVG = {
+js: badgeSvg("#f7df1e","JS","#000"), mjs: badgeSvg("#f7df1e","JS","#000"), cjs: badgeSvg("#f7df1e","JS","#000"),
+ts: badgeSvg("#3178c6","TS"), tsx: badgeSvg("#3178c6","TS"), jsx: badgeSvg("#61dafb","JSX","#000",6.5),
+lua: SVG.lua, luau: SVG.luau,
+java: SVG.java, jar: SVG.java, class: SVG.java,
+zig: SVG.zig,
+c: badgeSvg("#00599c","C"), h: badgeSvg("#00599c","H"),
+cpp: badgeSvg("#00599c","C++","#fff",7), cc: badgeSvg("#00599c","C++","#fff",7), cxx: badgeSvg("#00599c","C++","#fff",7), hpp: badgeSvg("#00599c","H++","#fff",7),
+rs: badgeSvg("#ce422b","RS"), go: badgeSvg("#00add8","GO"), py: SVG.py, rb: SVG.rb,
+php: badgeSvg("#777bb4","PHP","#fff",6.5), kt: badgeSvg("#7f52ff","KT"), swift: badgeSvg("#f05138","SW"),
+html: SVG.html, htm: SVG.html, css: SVG.css, scss: badgeSvg("#cc6699","SC"),
+json: SVG.braces, xml: SVG.braces, yml: SVG.braces, yaml: SVG.braces, toml: SVG.braces, ini: SVG.braces,
+sh: SVG.term, bash: SVG.term, ps1: SVG.term, bat: SVG.term,
+sql: SVG.db, db: SVG.db, sqlite: SVG.db,
+zip: SVG.archive, gz: SVG.archive, tar: SVG.archive, "7z": SVG.archive, rar: SVG.archive,
+exe: SVG.chip, dll: SVG.chip, so: SVG.chip, bin: SVG.chip, iso: SVG.disc,
+png: SVG.image, jpg: SVG.image, jpeg: SVG.image, gif: SVG.image, webp: SVG.image, svg: SVG.image, bmp: SVG.image,
+mp3: SVG.audio, wav: SVG.audio, ogg: SVG.audio, flac: SVG.audio, m4a: SVG.audio,
+mp4: SVG.video, webm: SVG.video, mkv: SVG.video, mov: SVG.video, avi: SVG.video,
+pdf: SVG.pdf,
+txt: docSvg("#9aa0a6", docLines("#9aa0a6")), md: docSvg("#9aa0a6", docLines("#9aa0a6")), log: docSvg("#9aa0a6", docLines("#9aa0a6")), rtf: docSvg("#9aa0a6", docLines("#9aa0a6")),
+csv: SVG.sheet, xls: SVG.sheet, xlsx: SVG.sheet,
+doc: docSvg("#1a73e8", docLines("#1a73e8")), docx: docSvg("#1a73e8", docLines("#1a73e8")),
+ppt: docSvg("#e8710a", docLines("#e8710a")), pptx: docSvg("#e8710a", docLines("#e8710a")),
+wasm: badgeSvg("#654ff0","WASM","#fff",5.5), ipynb: badgeSvg("#f37726","NB")
+};
+const CODE_SET = new Set(["pl","r","scala","hs","ml","ex","exs","dart","vue","svelte","astro","clj","lisp","el","vim","asm","s","graphql","proto","gradle","cmake","mk","tf","hcl"]);
+function fileIcon(name) { const ext = (name.split(".").pop() || "").toLowerCase(); return FILE_SVG[ext] || (CODE_SET.has(ext) ? SVG.code : docSvg("#9aa0a6", "")); }
 function tombstone(id) {
 const d = nodes.get(id); if (!d || d.dataset.deleted) return;
 d.dataset.deleted = "1";
@@ -168,7 +219,7 @@ else {
 el = document.createElement("a"); el.href = url; el.target = "_blank"; el.rel = "noopener noreferrer"; el.className = "filechip";
 const name = (typeof m.name === "string" && m.name.trim()) ? m.name.trim() : "";
 el.download = name || "download";
-const ic = document.createElement("span"); ic.className = "ficon"; ic.textContent = fileIcon(name || "file.bin");
+const ic = document.createElement("span"); ic.className = "ficon"; ic.innerHTML = fileIcon(name || "file.bin");
 const lb = document.createElement("span"); lb.className = "fname"; lb.textContent = name || "download";
 el.append(ic, lb);
 if (name) { const ext = (name.split(".").pop() || "").toLowerCase(); if (ext && ext !== name.toLowerCase()) { const b = document.createElement("span"); b.className = "fext"; b.textContent = ext; el.appendChild(b); } }
