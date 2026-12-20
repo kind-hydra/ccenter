@@ -280,8 +280,8 @@ fn draw_distractor_geometry(img: &mut RgbImage, rng: &mut Rng) {
 /// Apply multi-frequency spatial warp (coupled sinusoidal ripples + gentle shear).
 fn spatial_warp(src: &RgbImage, rng: &mut Rng) -> RgbImage {
     let mut dst = RgbImage::new(W, H);
-    let ax1 = 1.8 + rng.f32() * 2.2;
-    let ay1 = 1.8 + rng.f32() * 2.4;
+    let ax1 = 2.4 + rng.f32() * 2.6;
+    let ay1 = 2.4 + rng.f32() * 2.8;
     let ax2 = 0.6 + rng.f32() * 1.1;
     let ay2 = 0.6 + rng.f32() * 1.1;
     let fx1 = 0.06 + rng.f32() * 0.05;
@@ -292,7 +292,7 @@ fn spatial_warp(src: &RgbImage, rng: &mut Rng) -> RgbImage {
     let p2 = rng.f32() * std::f32::consts::TAU;
     let p3 = rng.f32() * std::f32::consts::TAU;
     let p4 = rng.f32() * std::f32::consts::TAU;
-    let shear = (rng.f32() - 0.5) * 0.08;
+    let shear = (rng.f32() - 0.5) * 0.10;
     let cy = H as f32 * 0.5;
     let cx = W as f32 * 0.5;
     for y in 0..H {
@@ -383,6 +383,74 @@ fn apply_adversarial_gradient_noise(img: &mut RgbImage, rng: &mut Rng) {
     }
 }
 
+/// Same-color attachments (arcs, slashes, dots, brackets) drawn around a glyph
+/// BEFORE the spatial warp, so every character carries geometry mangled exactly
+/// like the glyph itself and sharing its color/opacity.
+fn draw_glyph_geometry(
+    img: &mut RgbImage,
+    rng: &mut Rng,
+    cx: f32,
+    cy: f32,
+    scale: f32,
+    col: [u8; 3],
+    alpha: f32,
+) {
+    let r = scale * 0.55;
+    let n = 2 + (rng.next_u32() % 2);
+    for _ in 0..n {
+        match rng.next_u32() % 4 {
+            0 => {
+                let start = rng.f32() * std::f32::consts::TAU;
+                let span = 1.2 + rng.f32() * 2.6;
+                let rr = r * (0.75 + rng.f32() * 0.5);
+                for i in 0..=26 {
+                    let t = start + span * (i as f32 / 26.0);
+                    let x = (cx + t.cos() * rr).round() as i32;
+                    let y = (cy + t.sin() * rr * 0.85).round() as i32;
+                    blend_px(img, x, y, col, alpha);
+                }
+            }
+            1 => {
+                let a = rng.f32() * std::f32::consts::TAU;
+                let len = r * (0.9 + rng.f32() * 0.8);
+                let ox = (rng.f32() - 0.5) * r * 0.8;
+                let oy = (rng.f32() - 0.5) * r * 0.8;
+                let (sn, cs) = a.sin_cos();
+                let steps = (len * 2.0).max(8.0) as i32;
+                for i in 0..=steps {
+                    let t = i as f32 / steps as f32;
+                    let x = (cx + ox + cs * len * 2.0 * (t - 0.5)).round() as i32;
+                    let y = (cy + oy + sn * len * 2.0 * (t - 0.5)).round() as i32;
+                    blend_px(img, x, y, col, alpha);
+                }
+            }
+            2 => {
+                let a = rng.f32() * std::f32::consts::TAU;
+                let dx = (cx + a.cos() * r * 0.9).round() as i32;
+                let dy = (cy + a.sin() * r * 0.9).round() as i32;
+                for oy in -1..=1 {
+                    for ox in -1..=1 {
+                        if ox * ox + oy * oy <= 1 {
+                            blend_px(img, dx + ox, dy + oy, col, alpha);
+                        }
+                    }
+                }
+            }
+            _ => {
+                let bx = (cx + (rng.f32() - 0.5) * r * 1.6).round() as i32;
+                let by = (cy + (rng.f32() - 0.5) * r * 1.6).round() as i32;
+                let len = 4 + (rng.next_u32() % 5) as i32;
+                let sx = if rng.next_u32() & 1 == 0 { 1 } else { -1 };
+                let sy = if rng.next_u32() & 1 == 0 { 1 } else { -1 };
+                for d in 0..len {
+                    blend_px(img, bx + d * sx, by, col, alpha);
+                    blend_px(img, bx, by + d * sy, col, alpha);
+                }
+            }
+        }
+    }
+}
+
 fn render(text: &str) -> Vec<u8> {
     let mut rng = Rng::from_csprng();
     let mut img = RgbImage::new(W, H);
@@ -427,8 +495,9 @@ fn render(text: &str) -> Vec<u8> {
         let angle = (rng.f32() - 0.5) * 1.3; // up to ~±37 deg
         let shade = (140.0 + rng.f32() * 48.0) as u8;
         let col = [shade, shade.saturating_add(4), shade.saturating_sub(2)];
-        let alpha = 0.09 + rng.f32() * 0.11; // faint enough for humans to ignore, hits OCR/heatmaps
+        let alpha = 0.20 + rng.f32() * 0.13; // less invisible, still lighter than real
         draw_rotated_glyph(&mut img, ch, font, scale, cx, cy, angle, col, alpha, false);
+        draw_glyph_geometry(&mut img, &mut rng, cx, cy, scale, col, alpha);
     }
 
     // Mid-contrast hollow-outline & chromatic-echo decoy characters to bait VLMs/OCR into extra letters.
@@ -442,14 +511,13 @@ fn render(text: &str) -> Vec<u8> {
         } else {
             H as f32 - 8.0 - rng.f32() * 20.0
         };
-        let scale = 22.0 + rng.f32() * 14.0;
-        let angle = (if rng.next_u32() & 1 == 0 { 1.0 } else { -1.0 }) * (0.55 + rng.f32() * 0.75);
+        let scale = 30.0 + rng.f32() * 14.0;
+        let angle = (rng.f32() - 0.5) * 1.0; // same mangling as the real text
         let shade = (95.0 + rng.f32() * 50.0) as u8;
         let col = [shade.saturating_add(16), shade, shade.saturating_add(28)];
-        let alpha = 0.24 + rng.f32() * 0.14;
-        draw_rotated_glyph(&mut img, ch, font, scale, cx, band_y, angle, col, alpha, true);
-        // Slight offset chromatic echo on outline decoys.
-        draw_rotated_glyph(&mut img, ch, font, scale, cx + 1.5, band_y - 1.0, angle, [shade, shade.saturating_add(22), shade], alpha * 0.45, true);
+        let alpha = 0.45 + rng.f32() * 0.15; // solid, plausible letters — not outline bait
+        draw_rotated_glyph(&mut img, ch, font, scale, cx, band_y, angle, col, alpha, false);
+        draw_glyph_geometry(&mut img, &mut rng, cx, band_y, scale, col, alpha);
     }
 
     // Tiny corner decoy fragments (3-char micro-strings) that fool vision-LLM full-image transcription.
@@ -468,7 +536,7 @@ fn render(text: &str) -> Vec<u8> {
                 base_y + (rng.f32() - 0.5) * 4.0,
                 (rng.f32() - 0.5) * 0.5,
                 [shade, shade.saturating_sub(6), shade.saturating_add(10)],
-                0.18 + rng.f32() * 0.10,
+                0.32 + rng.f32() * 0.12,
                 false,
             );
         }
@@ -501,41 +569,44 @@ fn render(text: &str) -> Vec<u8> {
         }
     }
 
-    // Real foreground positions first, so semi-transparent fakes can ring them.
+    // Real foreground positions first, so fakes can ring them with identical mangling.
     let nc = text.chars().count().max(1);
     let step = (W as f32 - 44.0) / nc as f32;
     let mut spots: Vec<(char, f32, f32, f32, f32, [u8; 3])> = Vec::new();
     for (i, ch) in text.chars().enumerate() {
-        let cx = 28.0 + i as f32 * step + (rng.f32() - 0.5) * 8.0;
-        let cy = H as f32 * 0.5 + (rng.f32() - 0.5) * 14.0;
-        let scale = 42.0 + rng.f32() * 10.0;
-        let angle = (rng.f32() - 0.5) * 0.62; // ~±18 deg, easily readable
+        let cx = 28.0 + i as f32 * step + (rng.f32() - 0.5) * 12.0;
+        let cy = H as f32 * 0.5 + (rng.f32() - 0.5) * 20.0;
+        let scale = 40.0 + rng.f32() * 14.0;
+        let angle = (rng.f32() - 0.5) * 1.0; // ~±28 deg: more mangled, still readable
         let r = (rng.f32() * 40.0) as u8;
         let g = (rng.f32() * 36.0) as u8;
         let b = (rng.f32() * 48.0) as u8;
         spots.push((ch, cx, cy, scale, angle, [r, g, b]));
     }
-    // Slightly-transparent fake letters around each real one: humans see faded
-    // ghosts to ignore; OCR/VLMs transcribe them as extra characters.
+    // Fake letters ringing each real one get the SAME scale/rotation/warp treatment
+    // as the real text so models can't dismiss them as noise; only the ink is
+    // lighter, which is the human cue to ignore them. Each carries its own geometry.
     for &(_, cx, cy, scale, _, _) in &spots {
         let n = 1 + (rng.next_u32() % 2);
         for _ in 0..n {
             let ch = ALPHA[(rng.next_u32() as usize) % ALPHA.len()] as char;
             let ang = rng.f32() * std::f32::consts::TAU;
-            let dist = 20.0 + rng.f32() * 14.0; // stay clear of the real stroke core
-            let fx = (cx + ang.cos() * dist).clamp(10.0, W as f32 - 10.0);
-            let fy = (cy + ang.sin() * dist * 0.8).clamp(10.0, H as f32 - 10.0);
-            let fscale = scale * (0.5 + rng.f32() * 0.22);
-            let fangle = (rng.f32() - 0.5) * 1.4;
-            let shade = (110.0 + rng.f32() * 50.0) as u8;
+            let dist = 22.0 + rng.f32() * 14.0;
+            let fx = (cx + ang.cos() * dist).clamp(12.0, W as f32 - 12.0);
+            let fy = (cy + ang.sin() * dist * 0.8).clamp(12.0, H as f32 - 12.0);
+            let fscale = scale * (0.72 + rng.f32() * 0.20);
+            let fangle = (rng.f32() - 0.5) * 1.0; // identical mangling to the real text
+            let shade = (95.0 + rng.f32() * 40.0) as u8;
             let col = [shade, shade.saturating_add(6), shade.saturating_add(12)];
-            let alpha = 0.30 + rng.f32() * 0.12; // visibly faded vs the real 0.97
+            let alpha = 0.55 + rng.f32() * 0.13; // clearly visible, lighter than real
             draw_rotated_glyph(&mut img, ch, font, fscale, fx, fy, fangle, col, alpha, false);
+            draw_glyph_geometry(&mut img, &mut rng, fx, fy, fscale, col, alpha);
         }
     }
-    // Real characters drawn last so they stay crisp and dominant over the fakes.
+    // Real characters drawn last, each with same-color mangled geometry attachments.
     for (ch, cx, cy, scale, angle, col) in spots {
         draw_rotated_glyph(&mut img, ch, font, scale, cx, cy, angle, col, 0.97, false);
+        draw_glyph_geometry(&mut img, &mut rng, cx, cy, scale, col, 0.9);
     }
 
     // Light crossing segments on top to break clean stroke continuity for OCR.
@@ -548,7 +619,7 @@ fn render(text: &str) -> Vec<u8> {
 
     // Coupled spatial + frequency distortion.
     let mut warped = spatial_warp(&img, &mut rng);
-    warped = imageproc::filter::gaussian_blur_f32(&warped, 0.55);
+    warped = imageproc::filter::gaussian_blur_f32(&warped, 0.6);
 
     // Edge-targeted FGSM-style adversarial gradient perturbation + HF grating + grain.
     apply_adversarial_gradient_noise(&mut warped, &mut rng);
