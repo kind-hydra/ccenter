@@ -1,55 +1,1065 @@
-use crate::{crypto, log, chat::Chat, captcha::Captcha};
+use crate::{captcha::Captcha, chat::Chat, crypto, log};
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
 use sodiumoxide::crypto::box_;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tiny_http::{Header, Method, Response, Server};
-struct State { sk: box_::SecretKey, origin: String, seen: Mutex<HashMap<String,i64>>, pow: Mutex<HashMap<String,(i64,u32)>>, tokens: Mutex<HashMap<String,i64>>, rate: Mutex<HashMap<String,(f64,i64)>>, tok_rate: Mutex<HashMap<String,(f64,i64)>>, reg_rate: Mutex<HashMap<String,(u32,i64)>>, captcha: Arc<Captcha>, chat: Arc<Chat> }
-fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64 }
-fn hdr(k:&[u8],v:&[u8])->Header{Header::from_bytes(k,v).unwrap()}
-fn header(req:&tiny_http::Request,name:&str)->String{for h in req.headers(){if h.field.as_str().as_str().eq_ignore_ascii_case(name){return h.value.as_str().to_string();}}String::new()}
-fn client_ip(req:&tiny_http::Request)->String{let cf=header(req,"CF-Connecting-IP");if !cf.is_empty(){return cf;}let xf=header(req,"X-Forwarded-For");if !xf.is_empty(){return xf.split(',').next().unwrap_or("").trim().to_string();}"unknown".to_string()}
-fn cors(o:&str)->Vec<Header>{vec![hdr(b"Access-Control-Allow-Origin",o.as_bytes()),hdr(b"Access-Control-Allow-Methods",b"GET, POST, OPTIONS"),hdr(b"Access-Control-Allow-Headers",b"Content-Type")]}
-fn respond(req:tiny_http::Request,code:u16,body:String,o:&str){let mut r=Response::from_string(body).with_status_code(code).with_header(hdr(b"Content-Type",b"application/json")).with_header(hdr(b"Cache-Control",b"no-store"));for h in cors(o){r=r.with_header(h);}let _=req.respond(r);}
-fn respond_media(req:tiny_http::Request,mime:&str,bytes:Vec<u8>,o:&str){let disp=if mime=="application/octet-stream"{"attachment"}else{"inline"};let mut r=Response::from_data(bytes).with_status_code(200).with_header(hdr(b"Content-Type",mime.as_bytes())).with_header(hdr(b"X-Content-Type-Options",b"nosniff")).with_header(hdr(b"Content-Disposition",disp.as_bytes())).with_header(hdr(b"Cache-Control",b"public, max-age=31536000"));for h in cors(o){r=r.with_header(h);}let _=req.respond(r);}
-pub fn serve(listener:std::net::TcpListener,origin:String,sk:box_::SecretKey)->Result<()>{let server=Server::from_listener(listener,None).map_err(|e|anyhow::anyhow!("server: {e}"))?;log::log("rpc","listening on http://127.0.0.1 (inherited socket if reloading)");let chat=Arc::new(Chat::new());{let c=chat.clone();std::thread::spawn(move||loop{c.flush();std::thread::sleep(std::time::Duration::from_millis(200));});}let st=Arc::new(State{sk,origin,seen:Mutex::new(HashMap::new()),pow:Mutex::new(HashMap::new()),tokens:Mutex::new(HashMap::new()),rate:Mutex::new(HashMap::new()),tok_rate:Mutex::new(HashMap::new()),reg_rate:Mutex::new(HashMap::new()),captcha:Arc::new(Captcha::new()),chat});for req in server.incoming_requests(){let s=st.clone();std::thread::spawn(move||handle(req,s));}Ok(())}
-fn handle(mut req:tiny_http::Request,st:Arc<State>){
-    let ip=client_ip(&req);let url=req.url().to_string();let path=url.split('?').next().unwrap_or("").to_string();
-    match req.method(){
-        Method::Options=>{let mut r=Response::empty(204);for h in cors(&st.origin){r=r.with_header(h);}let _=req.respond(r);return;}
-        Method::Get if path=="/health"=>{respond(req,200,"{\"ok\":true}".into(),&st.origin);return;}
-        Method::Get if path=="/pubkey"=>{respond(req,200,json!({"pub":B64.encode(st.sk.public_key().as_ref())}).to_string(),&st.origin);return;}
-        Method::Get if path=="/captcha"=>{let (id,img)=st.captcha.issue();respond(req,200,json!({"id":id,"img":B64.encode(img)}).to_string(),&st.origin);return;}
-        Method::Get if path=="/challenge"=>{let ch=crypto::rand_hex16();st.pow.lock().unwrap().insert(ch.clone(),(now_ms(),16));respond(req,200,json!({"challenge":ch,"difficulty":16}).to_string(),&st.origin);return;}
-        Method::Get if path=="/messages"=>{let since=url.split("since=").nth(1).and_then(|s|s.parse::<u64>().ok()).unwrap_or(0);respond(req,200,Value::Array(st.chat.since(since)).to_string(),&st.origin);return;}
-        Method::Get if path.starts_with("/media/")=>{match st.chat.get_media(&path[7..]){Some((mime,bytes))=>respond_media(req,&mime,bytes,&st.origin),None=>respond(req,404,"{}".into(),&st.origin)}return;}
-        Method::Post if path=="/pow"=>{let mut b=String::new();let _=req.as_reader().take(4096).read_to_string(&mut b);let v:Value=serde_json::from_str(&b).unwrap_or(Value::Null);let ch=v["challenge"].as_str().unwrap_or("");let nonce=v["nonce"].as_u64().unwrap_or(0);let ok={let mut p=st.pow.lock().unwrap();match p.get(ch).map(|(t,d)|(*t,*d)){Some((t,d)) if now_ms()-t<120_000=>{p.remove(ch);crypto::lz_bits(&crypto::pow_hash(ch,nonce))>=d},_=>false}};if !ok{respond(req,403,"{}".into(),&st.origin);return;}let tok=crypto::rand_hex16();st.tokens.lock().unwrap().insert(tok.clone(),now_ms()+3_600_000);respond(req,200,json!({"token":tok}).to_string(),&st.origin);return;}
-        Method::Post if path=="/attest"=>{let mut b=String::new();let _=req.as_reader().take(65536).read_to_string(&mut b);let v:Value=serde_json::from_str(&b).unwrap_or(Value::Null);log::log("attest",&format!("ip={ip} fp={} score={} hard={}",v["fp"].as_str().unwrap_or("?"),v["score"],v["hard"]));respond(req,200,"{}".into(),&st.origin);return;}
-        Method::Post if path=="/register"||path=="/send"||path=="/upload"||path=="/rpc"=>{}
-        _=>{respond(req,404,"{}".into(),&st.origin);return;}
-    }
-    let mut body=String::new();
-    if req.as_reader().take(4_000_000).read_to_string(&mut body).is_err(){respond(req,400,"{}".into(),&st.origin);return;}
-    let wire:Value=match serde_json::from_str(&body){Ok(v)=>v,Err(_)=>{respond(req,400,"{}".into(),&st.origin);return;}};
-    let (e,n,c)=(wire["e"].as_str().unwrap_or(""),wire["n"].as_str().unwrap_or(""),wire["c"].as_str().unwrap_or(""));
-    let tok=wire["tok"].as_str().unwrap_or("");
-    let tok_ok={let t=st.tokens.lock().unwrap();match t.get(tok){Some(exp) if *exp>now_ms()=>true,_=>false}};
-    if !tok_ok{let allow={let mut r=st.rate.lock().unwrap();let en=r.entry(ip.clone()).or_insert((20.0,now_ms()));let now=now_ms();en.0=(en.0+(now-en.1) as f64*0.01).min(20.0);en.1=now;if en.0>=1.0{en.0-=1.0;true}else{false}};if !allow{respond(req,429,"{}".into(),&st.origin);return;}respond(req,403,"{}".into(),&st.origin);return;}
-    { let mut tr=st.tok_rate.lock().unwrap(); let now=now_ms(); let en=tr.entry(tok.to_string()).or_insert((20.0,now)); en.0=(en.0+(now-en.1) as f64*0.01).min(20.0); en.1=now; if en.0<1.0{respond(req,429,"{}".into(),&st.origin);return;} en.0-=1.0; }
-    { let mut seen=st.seen.lock().unwrap(); let now=now_ms(); seen.retain(|_,exp| *exp>now); if seen.contains_key(n){log::log("rpc",&format!("replay ip={ip}"));respond(req,403,"{\"error\":\"security\"}".into(),&st.origin);return;} seen.insert(n.to_string(),now+120_000); }
-    let plain=match crypto::open_wire(&st.sk,e,n,c){Ok(p)=>p,Err(_)=>{log::log("rpc",&format!("bad-mac ip={ip}"));respond(req,403,"{\"error\":\"security\"}".into(),&st.origin);return;}};
-    let m:Value=match serde_json::from_slice(&plain){Ok(v)=>v,Err(_)=>{respond(req,400,"{}".into(),&st.origin);return;}};
-    if path=="/register" { let rr=st.reg_rate.lock().unwrap(); let now=now_ms(); if let Some((cnt,start))=rr.get(&ip){ if now-start<600_000 && *cnt>=5 { drop(rr); log::log("rpc",&format!("reg-limit ip={ip}")); respond(req,429,"{\"error\":\"rate\"}".into(),&st.origin); return; } } }
-    let mut reply:Value=match path.as_str(){
-        "/register"=>{if !st.captcha.verify(m["cid"].as_str().unwrap_or(""),m["capt"].as_str().unwrap_or("")){json!({"ok":false,"error":"captcha"})}else{match st.chat.register(m["user"].as_str().unwrap_or(""),m["token"].as_str().unwrap_or("")){Ok(())=>{let mut rr=st.reg_rate.lock().unwrap();let now=now_ms();let en=rr.entry(ip.clone()).or_insert((0,now));if now-en.1>=600_000{*en=(0,now);}en.0+=1;json!({"ok":true})},Err(e)=>json!({"ok":false,"error":e})}}},
-        "/send"=>{let u=m["user"].as_str().unwrap_or("");if !st.chat.verify(u,m["token"].as_str().unwrap_or("")){json!({"ok":false,"error":"auth"})}else{st.chat.enqueue(u,m["text"].as_str().unwrap_or(""),m["media"].as_str().unwrap_or(""),m["kind"].as_str().unwrap_or("text"));json!({"ok":true})}},
-        "/upload"=>{let u=m["user"].as_str().unwrap_or("");if !st.chat.verify(u,m["token"].as_str().unwrap_or("")){json!({"ok":false,"error":"auth"})}else{let data=B64.decode(m["data"].as_str().unwrap_or("")).unwrap_or_default();if data.len()>2_000_000{json!({"ok":false,"error":"too large"})}else{json!({"ok":true,"media":st.chat.store_media(m["mime"].as_str().unwrap_or("application/octet-stream"),data)})}}},
-        _=>json!({"rid":n,"data":{"i":m["i"],"serverTs":now_ms()}}),
-    };
-    reply["rid"]=json!(n);
-    match crypto::seal_reply(&st.sk,e,&serde_json::to_vec(&reply).unwrap()){Ok((n2,c2))=>respond(req,200,json!({"n":n2,"c":c2}).to_string(),&st.origin),Err(_)=>respond(req,400,"{}".into(),&st.origin)}
+const MAX_WORKERS: usize = 32;
+const MAX_QUEUE: usize = 128;
+const MAX_MAP: usize = 10_000;
+const MAX_SEEN: usize = 20_000;
+const POW_BITS: u32 = 16;
+const POW_TTL_MS: i64 = 120_000;
+const TOKEN_TTL_MS: i64 = 900_000; // 15 minutes
+const REPLAY_WINDOW_MS: i64 = 120_000;
+const SEEN_TTL_MS: i64 = 260_000; // > 2 * REPLAY_WINDOW_MS
+const RATE_STALE_MS: i64 = 3_600_000;
+const REG_WINDOW_MS: i64 = 600_000;
+const REG_MAX: u32 = 5;
+const MAX_BODY_BYTES: u64 = 4_000_000;
+const MAX_MEDIA_BYTES: usize = 2_000_000;
+struct State {
+sk: box_::SecretKey,
+origin: String,
+trust_cf: bool,
+app_hash: String,
+shutdown: Arc<AtomicBool>,
+seen: Mutex<HashMap<String, i64>>,
+pow: Mutex<HashMap<String, (i64, u32)>>,
+tokens: Mutex<HashMap<String, i64>>,
+rate: Mutex<HashMap<String, (f64, i64)>>,
+pub_rate: Mutex<HashMap<String, (f64, i64)>>,
+capt_rate: Mutex<HashMap<String, (f64, i64)>>,
+tok_rate: Mutex<HashMap<String, (f64, i64)>>,
+reg_rate: Mutex<HashMap<String, (u32, i64)>>,
+captcha: Arc<Captcha>,
+chat: Arc<Chat>,
+}
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+m.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn now_ms() -> i64 {
+SystemTime::now()
+.duration_since(UNIX_EPOCH)
+.unwrap_or_default()
+.as_millis() as i64
+}
+fn hdr(k: &[u8], v: &[u8]) -> Header {
+Header::from_bytes(k, v).unwrap()
+}
+fn header(req: &tiny_http::Request, name: &str) -> String {
+for h in req.headers() {
+if h.field.as_str().as_str().eq_ignore_ascii_case(name) {
+return h.value.as_str().to_string();
+}
+}
+String::new()
+}
+fn resolve_ip(peer: Option<std::net::IpAddr>, trust_cf: bool, cf: &str, xff: &str) -> String {
+let is_loopback = peer.map(|ip| ip.is_loopback()).unwrap_or(false);
+if is_loopback && trust_cf && !cf.trim().is_empty() {
+return cf.trim().chars().take(64).collect();
+}
+if is_loopback {
+if let Some(last) = xff.split(',').map(str::trim).filter(|s| !s.is_empty()).last() {
+return last.chars().take(64).collect();
+}
+}
+peer.map(|ip| ip.to_string()).unwrap_or_else(|| "unknown".to_string())
+}
+fn client_ip(req: &tiny_http::Request, trust_cf: bool) -> String {
+let peer = req.remote_addr().map(|a| a.ip());
+let cf = header(req, "CF-Connecting-IP");
+let xf = header(req, "X-Forwarded-For");
+resolve_ip(peer, trust_cf, &cf, &xf)
+}
+fn cors(o: &str) -> Vec<Header> {
+vec![
+hdr(b"Access-Control-Allow-Origin", o.as_bytes()),
+hdr(b"Access-Control-Allow-Methods", b"GET, POST, OPTIONS"),
+hdr(b"Access-Control-Allow-Headers", b"Content-Type, X-App-Hash"),
+hdr(b"Access-Control-Expose-Headers", b"X-App-Hash, X-Server-Shutdown"),
+hdr(b"Vary", b"Origin"),
+]
+}
+fn respond(req: tiny_http::Request, code: u16, body: String, st: &State) {
+let mut r = Response::from_string(body)
+.with_status_code(code)
+.with_header(hdr(b"Content-Type", b"application/json"))
+.with_header(hdr(b"X-Content-Type-Options", b"nosniff"))
+.with_header(hdr(b"Referrer-Policy", b"no-referrer"))
+.with_header(hdr(b"Cache-Control", b"no-store"))
+.with_header(hdr(b"X-App-Hash", st.app_hash.as_bytes()));
+if st.shutdown.load(SeqCst) {
+r = r.with_header(hdr(b"X-Server-Shutdown", b"1"));
+}
+for h in cors(&st.origin) {
+r = r.with_header(h);
+}
+let _ = req.respond(r);
+}
+fn respond_media(req: tiny_http::Request, mime: &str, name: &str, bytes: Vec<u8>, st: &State) {
+let base = if mime == "application/octet-stream" { "attachment" } else { "inline" };
+let disp = if name.is_empty() {
+base.to_string()
+} else {
+format!("{base}; filename=\"{}\"", crate::chat::sanitize_filename(name))
+};
+let mut r = Response::from_data(bytes)
+.with_status_code(200)
+.with_header(hdr(b"Content-Type", mime.as_bytes()))
+.with_header(hdr(b"X-Content-Type-Options", b"nosniff"))
+.with_header(hdr(b"Referrer-Policy", b"no-referrer"))
+.with_header(hdr(b"Content-Disposition", disp.as_bytes()))
+.with_header(hdr(b"Cache-Control", b"public, max-age=31536000"))
+.with_header(hdr(b"X-App-Hash", st.app_hash.as_bytes()));
+if st.shutdown.load(SeqCst) {
+r = r.with_header(hdr(b"X-Server-Shutdown", b"1"));
+}
+for h in cors(&st.origin) {
+r = r.with_header(h);
+}
+let _ = req.respond(r);
+}
+fn take_bucket(map: &Mutex<HashMap<String, (f64, i64)>>, key: &str, burst: f64, per_ms: f64, now: i64) -> bool {
+let mut m = lock(map);
+if m.len() >= MAX_MAP {
+m.retain(|_, (_, ts)| now - *ts < RATE_STALE_MS);
+if m.len() >= MAX_MAP {
+return false;
+}
+}
+let en = m.entry(key.to_string()).or_insert((burst, now));
+let elapsed = (now - en.1).max(0) as f64;
+en.0 = (en.0 + elapsed * per_ms).min(burst);
+en.1 = now;
+if en.0 >= 1.0 {
+en.0 -= 1.0;
+true
+} else {
+false
+}
+}
+enum ReadErr {
+TooLarge,
+Invalid,
+}
+fn read_limited(req: &mut tiny_http::Request, limit: u64) -> Result<String, ReadErr> {
+let mut buf = String::new();
+let n = req.as_reader().take(limit + 1).read_to_string(&mut buf).map_err(|_| ReadErr::Invalid)?;
+if n as u64 > limit {
+return Err(ReadErr::TooLarge);
+}
+Ok(buf)
+}
+fn valid_hex_id(s: &str) -> bool {
+s.is_empty() || (s.len() <= 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+fn query_param<'a>(url: &'a str, key: &str) -> Option<&'a str> {
+let q = url.split_once('?')?.1;
+for pair in q.split('&') {
+if let Some((k, v)) = pair.split_once('=') {
+if k == key {
+return Some(v);
+}
+}
+}
+None
+}
+fn make_state(origin: String, sk: box_::SecretKey, trust_cf: bool, chat: Arc<Chat>, captcha: Arc<Captcha>, app_hash: String, shutdown: Arc<AtomicBool>) -> Arc<State> {
+Arc::new(State {
+sk,
+origin,
+trust_cf,
+app_hash,
+shutdown,
+seen: Mutex::new(HashMap::new()),
+pow: Mutex::new(HashMap::new()),
+tokens: Mutex::new(HashMap::new()),
+rate: Mutex::new(HashMap::new()),
+pub_rate: Mutex::new(HashMap::new()),
+capt_rate: Mutex::new(HashMap::new()),
+tok_rate: Mutex::new(HashMap::new()),
+reg_rate: Mutex::new(HashMap::new()),
+captcha,
+chat,
+})
+}
+fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>) -> Result<()> {
+let server = Server::from_listener(listener, None).map_err(|e| anyhow::anyhow!("server: {e}"))?;
+let queue: Arc<(Mutex<VecDeque<tiny_http::Request>>, Condvar)> =
+Arc::new((Mutex::new(VecDeque::new()), Condvar::new()));
+for _ in 0..MAX_WORKERS {
+let q = queue.clone();
+let s = st.clone();
+std::thread::spawn(move || loop {
+let req = {
+let mut guard = lock(&q.0);
+while guard.is_empty() {
+guard = q.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+}
+guard.pop_front()
+};
+if let Some(r) = req {
+handle(r, s.clone());
+}
+});
+}
+for req in server.incoming_requests() {
+let mut guard = lock(&queue.0);
+if guard.len() >= MAX_QUEUE {
+drop(guard);
+respond(req, 503, "{\"error\":\"busy\"}".into(), &st);
+continue;
+}
+guard.push_back(req);
+queue.1.notify_one();
+}
+Ok(())
+}
+pub fn serve(listener: std::net::TcpListener, origin: String, sk: box_::SecretKey, app_hash: String, shutdown: Arc<AtomicBool>) -> Result<()> {
+log::log("rpc", &format!("listening on http://127.0.0.1 (app hash {app_hash})"));
+let chat = Arc::new(Chat::new());
+{
+let c = chat.clone();
+std::thread::spawn(move || loop {
+c.flush();
+std::thread::sleep(std::time::Duration::from_millis(200));
+});
+}
+let trust_cf = std::env::var("TUNNEL").map(|v| v == "cf").unwrap_or(false);
+let st = make_state(origin, sk, trust_cf, chat, Arc::new(Captcha::new()), app_hash, shutdown);
+serve_with_state(listener, st)
+}
+fn handle(mut req: tiny_http::Request, st: Arc<State>) {
+let now = now_ms();
+let ip = client_ip(&req, st.trust_cf);
+let url = req.url().to_string();
+let path = url.split('?').next().unwrap_or("").to_string();
+if *req.method() == Method::Options {
+let mut r = Response::empty(204).with_header(hdr(b"Access-Control-Max-Age", b"600"));
+for h in cors(&st.origin) {
+r = r.with_header(h);
+}
+let _ = req.respond(r);
+return;
+}
+// Grace window before exit: tell polling clients to refresh. /health and
+// /version stay answerable so the client reload loop can track the shutdown.
+if st.shutdown.load(SeqCst) && path != "/health" && path != "/version" {
+respond(req, 503, "{\"error\":\"shutdown\"}".into(), &st);
+return;
+}
+// Reject cross-origin browser POSTs when Origin header is present and mismatched.
+if *req.method() == Method::Post {
+let req_origin = header(&req, "Origin");
+if !req_origin.is_empty() && req_origin != st.origin {
+log::log("rpc", &format!("bad-origin ip={ip} path={path}"));
+respond(req, 403, "{\"error\":\"origin\"}".into(), &st);
+return;
+}
+}
+match req.method() {
+Method::Get if path == "/health" => {
+respond(req, 200, "{\"ok\":true}".into(), &st);
+return;
+}
+Method::Get if path == "/pubkey" => {
+respond(req, 200, json!({"pub": B64.encode(st.sk.public_key().as_ref())}).to_string(), &st);
+return;
+}
+Method::Get if path == "/version" => {
+if !take_bucket(&st.pub_rate, &ip, 30.0, 0.005, now) {
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+respond(req, 200, json!({"hash": st.app_hash, "shutdown": st.shutdown.load(SeqCst)}).to_string(), &st);
+return;
+}
+Method::Get if path == "/captcha" => {
+if !take_bucket(&st.capt_rate, &ip, 6.0, 0.0002, now) {
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+match st.captcha.issue() {
+Some((id, img)) => respond(req, 200, json!({"id": id, "img": B64.encode(img)}).to_string(), &st),
+None => respond(req, 503, "{\"error\":\"busy\"}".into(), &st),
+}
+return;
+}
+Method::Get if path == "/challenge" => {
+if !take_bucket(&st.pub_rate, &ip, 30.0, 0.002, now) {
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+let ch = crypto::rand_hex16();
+{
+let mut p = lock(&st.pow);
+p.retain(|_, (t, _)| now - *t < POW_TTL_MS);
+if p.len() >= MAX_MAP {
+drop(p);
+respond(req, 503, "{\"error\":\"busy\"}".into(), &st);
+return;
+}
+p.insert(ch.clone(), (now, POW_BITS));
+}
+respond(req, 200, json!({"challenge": ch, "difficulty": POW_BITS}).to_string(), &st);
+return;
+}
+Method::Get if path == "/messages" => {
+if !take_bucket(&st.pub_rate, &ip, 30.0, 0.005, now) {
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+// Clients that announce a hash must match; silent (legacy) clients fall through
+// and get gated on their next encrypted RPC instead.
+let client_hash = header(&req, "X-App-Hash");
+if !client_hash.is_empty() && client_hash != st.app_hash {
+respond(req, 409, json!({"error":"version","expect":st.app_hash}).to_string(), &st);
+return;
+}
+let since = query_param(&url, "since").and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+respond(req, 200, Value::Array(st.chat.since(since)).to_string(), &st);
+return;
+}
+Method::Get if path.starts_with("/media/") => {
+if !take_bucket(&st.pub_rate, &ip, 30.0, 0.005, now) {
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+match st.chat.get_media_info(&path[7..]) {
+Some((mime, name, bytes)) => respond_media(req, &mime, &name, bytes, &st),
+None => respond(req, 404, "{}".into(), &st),
+}
+return;
+}
+Method::Post if path == "/pow" => {
+if !take_bucket(&st.pub_rate, &ip, 30.0, 0.002, now) {
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+let b = match read_limited(&mut req, 4096) {
+Ok(b) => b,
+Err(ReadErr::TooLarge) => {
+respond(req, 413, "{\"error\":\"too large\"}".into(), &st);
+return;
+}
+Err(ReadErr::Invalid) => {
+respond(req, 400, "{}".into(), &st);
+return;
+}
+};
+let v: Value = serde_json::from_str(&b).unwrap_or(Value::Null);
+let ch = v["challenge"].as_str().unwrap_or("");
+let Some(nonce_u32) = v["nonce"].as_u64().and_then(|x| u32::try_from(x).ok()) else {
+respond(req, 403, "{}".into(), &st);
+return;
+};
+let ok = {
+let mut p = lock(&st.pow);
+p.retain(|_, (t, _)| now - *t < POW_TTL_MS);
+match p.remove(ch) {
+Some((t, d)) if now - t < POW_TTL_MS => crypto::lz_bits(&crypto::pow_hash(ch, nonce_u32)) >= d,
+_ => false,
+}
+};
+if !ok {
+respond(req, 403, "{}".into(), &st);
+return;
+}
+let tok = crypto::rand_hex16();
+{
+let mut tokens = lock(&st.tokens);
+tokens.retain(|_, exp| *exp > now);
+if tokens.len() >= MAX_MAP {
+drop(tokens);
+respond(req, 503, "{\"error\":\"busy\"}".into(), &st);
+return;
+}
+tokens.insert(tok.clone(), now + TOKEN_TTL_MS);
+}
+respond(req, 200, json!({"token": tok}).to_string(), &st);
+return;
+}
+Method::Post if path == "/attest" => {
+if !take_bucket(&st.pub_rate, &ip, 10.0, 0.0005, now) {
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+let b = match read_limited(&mut req, 4096) {
+Ok(b) => b,
+Err(ReadErr::TooLarge) => {
+respond(req, 413, "{\"error\":\"too large\"}".into(), &st);
+return;
+}
+Err(ReadErr::Invalid) => {
+respond(req, 400, "{}".into(), &st);
+return;
+}
+};
+let v: Value = serde_json::from_str(&b).unwrap_or(Value::Null);
+let fp: String = v["fp"]
+.as_str()
+.unwrap_or("?")
+.chars()
+.filter(|c| c.is_ascii_hexdigit())
+.take(32)
+.collect();
+let score = v["score"].as_u64().unwrap_or(0).min(10_000);
+let hard = v["hard"].as_bool().unwrap_or(false);
+let vh = v["v"].as_str().unwrap_or("?");
+log::log("attest", &format!("ip={ip} fp={} score={score} hard={hard} v={vh}", if fp.is_empty() { "?" } else { &fp }));
+respond(req, 200, "{}".into(), &st);
+return;
+}
+Method::Post if matches!(path.as_str(), "/register" | "/send" | "/upload" | "/rpc") => {}
+_ => {
+respond(req, 404, "{}".into(), &st);
+return;
+}
+}
+let body = match read_limited(&mut req, MAX_BODY_BYTES) {
+Ok(b) => b,
+Err(ReadErr::TooLarge) => {
+respond(req, 413, "{\"error\":\"too large\"}".into(), &st);
+return;
+}
+Err(ReadErr::Invalid) => {
+respond(req, 400, "{}".into(), &st);
+return;
+}
+};
+let wire: Value = match serde_json::from_str(&body) {
+Ok(v) => v,
+Err(_) => {
+respond(req, 400, "{}".into(), &st);
+return;
+}
+};
+let (e, n, c) = (
+wire["e"].as_str().unwrap_or(""),
+wire["n"].as_str().unwrap_or(""),
+wire["c"].as_str().unwrap_or(""),
+);
+let tok = wire["tok"].as_str().unwrap_or("");
+let tok_ok = {
+let mut t = lock(&st.tokens);
+t.retain(|_, exp| *exp > now);
+matches!(t.get(tok), Some(exp) if *exp > now)
+};
+if !tok_ok {
+if !take_bucket(&st.rate, &ip, 20.0, 0.01, now) {
+respond(req, 429, "{}".into(), &st);
+return;
+}
+respond(req, 403, "{}".into(), &st);
+return;
+}
+if !take_bucket(&st.tok_rate, tok, 20.0, 0.01, now) {
+respond(req, 429, "{}".into(), &st);
+return;
+}
+// Fast-reject obvious replays before decrypting, but NEVER insert untrusted nonces into `seen`.
+{
+let mut seen = lock(&st.seen);
+seen.retain(|_, exp| *exp > now);
+if seen.contains_key(n) {
+drop(seen);
+log::log("rpc", &format!("replay ip={ip}"));
+respond(req, 403, "{\"error\":\"security\"}".into(), &st);
+return;
+}
+}
+let plain = match crypto::open_wire(&st.sk, e, n, c) {
+Ok(p) => p,
+Err(_) => {
+log::log("rpc", &format!("bad-mac ip={ip}"));
+respond(req, 403, "{\"error\":\"security\"}".into(), &st);
+return;
+}
+};
+let m: Value = match serde_json::from_slice(&plain) {
+Ok(v) => v,
+Err(_) => {
+respond(req, 400, "{}".into(), &st);
+return;
+}
+};
+// Enforce encrypted timestamp freshness and bound ciphertext to its target HTTP path.
+let ts = m["ts"].as_i64().unwrap_or(0);
+if (now - ts).abs() > REPLAY_WINDOW_MS {
+log::log("rpc", &format!("stale-ts ip={ip}"));
+respond(req, 403, "{\"error\":\"security\"}".into(), &st);
+return;
+}
+if m["path"].as_str().unwrap_or("") != path {
+log::log("rpc", &format!("path-mismatch ip={ip}"));
+respond(req, 403, "{\"error\":\"security\"}".into(), &st);
+return;
+}
+// Version gate: the client announces its build hash inside the sealed payload.
+// Mismatch (or missing = legacy client) -> 409 with the expected hash so the
+// client enters its 15s reload loop until the deployed frontend matches.
+if m["v"].as_str().unwrap_or("") != st.app_hash {
+log::log("rpc", &format!("version-mismatch ip={ip}"));
+respond(req, 409, json!({"error":"version","expect":st.app_hash}).to_string(), &st);
+return;
+}
+// Record nonce only AFTER MAC, timestamp, and path checks pass.
+{
+let mut seen = lock(&st.seen);
+seen.retain(|_, exp| *exp > now);
+if seen.contains_key(n) {
+drop(seen);
+log::log("rpc", &format!("replay ip={ip}"));
+respond(req, 403, "{\"error\":\"security\"}".into(), &st);
+return;
+}
+if seen.len() >= MAX_SEEN {
+drop(seen);
+respond(req, 503, "{\"error\":\"busy\"}".into(), &st);
+return;
+}
+seen.insert(n.to_string(), now + SEEN_TTL_MS);
+}
+let mut reply: Value = match path.as_str() {
+"/register" => {
+{
+let mut rr = lock(&st.reg_rate);
+rr.retain(|_, (_, start)| now - *start < REG_WINDOW_MS);
+if let Some((cnt, start)) = rr.get(&ip) {
+if now - *start < REG_WINDOW_MS && *cnt >= REG_MAX {
+drop(rr);
+log::log("rpc", &format!("reg-limit ip={ip}"));
+respond(req, 429, "{\"error\":\"rate\"}".into(), &st);
+return;
+}
+}
+}
+if !st.captcha.verify(m["cid"].as_str().unwrap_or(""), m["capt"].as_str().unwrap_or("")) {
+json!({"ok": false, "error": "captcha"})
+} else {
+match st.chat.register(m["user"].as_str().unwrap_or(""), m["token"].as_str().unwrap_or("")) {
+Ok(()) => {
+let mut rr = lock(&st.reg_rate);
+rr.retain(|_, (_, start)| now - *start < REG_WINDOW_MS);
+if rr.len() < MAX_MAP || rr.contains_key(&ip) {
+let en = rr.entry(ip.clone()).or_insert((0, now));
+if now - en.1 >= REG_WINDOW_MS {
+*en = (0, now);
+}
+en.0 += 1;
+}
+json!({"ok": true})
+}
+Err(e) => json!({"ok": false, "error": e}),
+}
+}
+}
+"/send" => {
+let u = m["user"].as_str().unwrap_or("");
+if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
+json!({"ok": false, "error": "auth"})
+} else {
+let text = m["text"].as_str().unwrap_or("");
+let media = m["media"].as_str().unwrap_or("");
+let kind = m["kind"].as_str().unwrap_or("text");
+let name = m["name"].as_str().unwrap_or("");
+if text.len() > 16_000 {
+json!({"ok": false, "error": "message too long"})
+} else if !valid_hex_id(media) {
+json!({"ok": false, "error": "bad media id"})
+} else if !matches!(kind, "text" | "image" | "voice" | "video" | "file") {
+json!({"ok": false, "error": "bad kind"})
+} else {
+match st.chat.enqueue(u, text, media, kind, name) {
+Ok(()) => json!({"ok": true}),
+Err(e) => json!({"ok": false, "error": e}),
+}
+}
+}
+}
+"/upload" => {
+let u = m["user"].as_str().unwrap_or("");
+if !st.chat.verify(u, m["token"].as_str().unwrap_or("")) {
+json!({"ok": false, "error": "auth"})
+} else {
+let b64 = m["data"].as_str().unwrap_or("");
+if b64.len() > (MAX_MEDIA_BYTES * 4 / 3) + 4 {
+json!({"ok": false, "error": "too large"})
+} else {
+match B64.decode(b64) {
+Ok(data) if !data.is_empty() && data.len() <= MAX_MEDIA_BYTES => {
+let mime = m["mime"].as_str().unwrap_or("application/octet-stream");
+let name = m["name"].as_str().unwrap_or("");
+let safe_name = crate::chat::sanitize_filename(name);
+let id = st.chat.store_media_with_name(mime, &safe_name, data);
+json!({"ok": true, "media": id, "name": safe_name})
+}
+Ok(data) if data.len() > MAX_MEDIA_BYTES => json!({"ok": false, "error": "too large"}),
+_ => json!({"ok": false, "error": "bad data"}),
+}
+}
+}
+}
+_ => json!({"rid": n, "data": {"i": m["i"], "serverTs": now}}),
+};
+reply["rid"] = json!(n);
+match crypto::seal_reply(&st.sk, e, &serde_json::to_vec(&reply).unwrap_or_default()) {
+Ok((n2, c2)) => respond(req, 200, json!({"n": n2, "c": c2}).to_string(), &st),
+Err(_) => respond(req, 400, "{}".into(), &st),
+}
+}
+#[cfg(test)]
+mod tests {
+use super::*;
+use std::io::Write;
+use std::net::{IpAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+struct TempDir(PathBuf);
+impl TempDir {
+fn new(label: &str) -> Self {
+let p = std::env::temp_dir().join(format!(
+"ccenter-rpc-{label}-{}-{}",
+std::process::id(),
+crypto::rand_hex16()
+));
+let _ = std::fs::remove_dir_all(&p);
+std::fs::create_dir_all(&p).unwrap();
+Self(p)
+}
+}
+impl Drop for TempDir {
+fn drop(&mut self) {
+let _ = std::fs::remove_dir_all(&self.0);
+}
+}
+struct TestServer {
+addr: std::net::SocketAddr,
+server_pk: box_::PublicKey,
+captcha: Arc<Captcha>,
+app_hash: String,
+shutdown: Arc<AtomicBool>,
+_dir: TempDir,
+}
+impl TestServer {
+fn start(label: &str, trust_cf: bool) -> Self {
+crypto::init();
+let dir = TempDir::new(label);
+let (server_pk, server_sk) = box_::gen_keypair();
+let chat = Arc::new(Chat::with_dir(dir.0.clone(), false));
+let captcha = Arc::new(Captcha::new());
+let app_hash = "deadbeefdeadbeef".to_string();
+let shutdown = Arc::new(AtomicBool::new(false));
+let st = make_state("https://kind-hydra.github.io".into(), server_sk, trust_cf, chat, captcha.clone(), app_hash.clone(), shutdown.clone());
+let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+let addr = listener.local_addr().unwrap();
+std::thread::spawn(move || {
+let _ = serve_with_state(listener, st);
+});
+Self { addr, server_pk, captcha, app_hash, shutdown, _dir: dir }
+}
+fn raw_req(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String, String) {
+let mut stream = TcpStream::connect(self.addr).unwrap();
+stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+let mut req = format!(
+"{method} {path} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\nConnection: close\r\n",
+self.addr,
+body.len()
+);
+for (k, v) in headers {
+req.push_str(&format!("{k}: {v}\r\n"));
+}
+req.push_str("\r\n");
+req.push_str(body);
+stream.write_all(req.as_bytes()).unwrap();
+let mut resp = String::new();
+let _ = stream.read_to_string(&mut resp);
+let (head, resp_body) = resp.split_once("\r\n\r\n").unwrap_or((&resp, ""));
+let head_lc = head.to_ascii_lowercase();
+let status = head
+.lines()
+.next()
+.and_then(|l| l.split_whitespace().nth(1))
+.and_then(|s| s.parse::<u16>().ok())
+.unwrap_or(0);
+let decoded = if head_lc.contains("transfer-encoding: chunked") {
+let mut out = String::new();
+let mut rest = resp_body;
+while let Some((sz_line, after)) = rest.split_once("\r\n") {
+let sz = usize::from_str_radix(sz_line.split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
+if sz == 0 || after.len() < sz {
+break;
+}
+out.push_str(&after[..sz]);
+rest = after[sz..].strip_prefix("\r\n").unwrap_or(&after[sz..]);
+}
+out
+} else {
+resp_body.to_string()
+};
+(status, head_lc, decoded)
+}
+fn get_pow_token(&self) -> (String, u32, String) {
+let (st, _, b) = self.raw_req("GET", "/challenge", &[], "");
+assert_eq!(st, 200);
+let v: Value = serde_json::from_str(&b).unwrap();
+let ch = v["challenge"].as_str().unwrap().to_string();
+let diff = v["difficulty"].as_u64().unwrap() as u32;
+let mut nonce = 0u32;
+loop {
+if crypto::lz_bits(&crypto::pow_hash(&ch, nonce)) >= diff {
+break;
+}
+nonce += 1;
+}
+let (pst, _, pb) = self.raw_req(
+"POST",
+"/pow",
+&[("Content-Type", "application/json")],
+&json!({"challenge": ch, "nonce": nonce}).to_string(),
+);
+assert_eq!(pst, 200);
+let tok = serde_json::from_str::<Value>(&pb).unwrap()["token"].as_str().unwrap().to_string();
+(ch, nonce, tok)
+}
+fn seal_wire(&self, path: &str, mut payload: Value, ts: i64, tok: &str) -> (box_::PublicKey, box_::SecretKey, String, String) {
+let (cpk, csk) = box_::gen_keypair();
+let nonce = box_::gen_nonce();
+let n_b64 = B64.encode(nonce.as_ref());
+payload["path"] = json!(path);
+payload["ts"] = json!(ts);
+if payload.get("v").is_none() {
+payload["v"] = json!(self.app_hash);
+}
+let plain = serde_json::to_vec(&payload).unwrap();
+let ct = box_::seal(&plain, &nonce, &self.server_pk, &csk);
+let body = json!({
+"e": B64.encode(cpk.as_ref()),
+"n": n_b64,
+"c": B64.encode(ct),
+"tok": tok,
+})
+.to_string();
+(cpk, csk, n_b64, body)
+}
+fn open_reply(&self, csk: &box_::SecretKey, body: &str) -> Value {
+let v: Value = serde_json::from_str(body).unwrap();
+let n = box_::Nonce::from_slice(&B64.decode(v["n"].as_str().unwrap()).unwrap()).unwrap();
+let ct = B64.decode(v["c"].as_str().unwrap()).unwrap();
+let pt = box_::open(&ct, &n, &self.server_pk, csk).unwrap();
+serde_json::from_slice(&pt).unwrap()
+}
+}
+#[test]
+fn unit_helpers_ip_query_hex_and_bucket() {
+let loop_ip: IpAddr = "127.0.0.1".parse().unwrap();
+let ext_ip: IpAddr = "203.0.113.5".parse().unwrap();
+// Loopback with trust_cf = false ignores CF-Connecting-IP and uses rightmost X-Forwarded-For
+assert_eq!(resolve_ip(Some(loop_ip), false, "1.2.3.4", "9.9.9.9, 8.8.8.8"), "8.8.8.8");
+assert_eq!(resolve_ip(Some(loop_ip), false, "1.2.3.4", ""), "127.0.0.1");
+// Loopback with trust_cf = true uses CF-Connecting-IP
+assert_eq!(resolve_ip(Some(loop_ip), true, "1.2.3.4", "8.8.8.8"), "1.2.3.4");
+// Non-loopback peer ignores all forwarded headers
+assert_eq!(resolve_ip(Some(ext_ip), true, "1.2.3.4", "8.8.8.8"), "203.0.113.5");
+assert_eq!(resolve_ip(None, true, "1.2.3.4", "8.8.8.8"), "unknown");
+assert!(valid_hex_id(""));
+assert!(valid_hex_id("0123abcdEF"));
+assert!(!valid_hex_id("../x"));
+assert!(!valid_hex_id(&"a".repeat(65)));
+assert_eq!(query_param("/messages?since=42&extra=1", "since"), Some("42"));
+assert_eq!(query_param("/messages?foo=1&since=9", "since"), Some("9"));
+assert_eq!(query_param("/messages", "since"), None);
+let bucket = Mutex::new(HashMap::new());
+assert!(take_bucket(&bucket, "ip", 2.0, 0.001, 1000));
+assert!(take_bucket(&bucket, "ip", 2.0, 0.001, 1000));
+assert!(!take_bucket(&bucket, "ip", 2.0, 0.001, 1000));
+// Refill after 1000 ms
+assert!(take_bucket(&bucket, "ip", 2.0, 0.001, 2000));
+}
+#[test]
+fn http_public_endpoints_cors_and_headers() {
+let srv = TestServer::start("pub", false);
+let (st, h, b) = srv.raw_req("GET", "/health", &[], "");
+assert_eq!(st, 200);
+assert_eq!(b, "{\"ok\":true}");
+assert!(h.contains("x-content-type-options: nosniff"));
+assert!(h.contains("referrer-policy: no-referrer"));
+assert!(h.contains("cache-control: no-store"));
+assert!(h.contains("vary: origin"));
+let (st, _, b) = srv.raw_req("GET", "/pubkey", &[], "");
+assert_eq!(st, 200);
+let pub_b64 = serde_json::from_str::<Value>(&b).unwrap()["pub"].as_str().unwrap().to_string();
+assert_eq!(pub_b64, B64.encode(srv.server_pk.as_ref()));
+let (st, h, _) = srv.raw_req("OPTIONS", "/rpc", &[], "");
+assert_eq!(st, 204);
+assert!(h.contains("access-control-allow-origin: https://kind-hydra.github.io"));
+let (st, _, _) = srv.raw_req("GET", "/nope", &[], "");
+assert_eq!(st, 404);
+// /captcha burst is 6; 7th request must be rate-limited
+for i in 0..6 {
+let (st, _, b) = srv.raw_req("GET", "/captcha", &[], "");
+assert_eq!(st, 200, "captcha #{i} should succeed");
+let v: Value = serde_json::from_str(&b).unwrap();
+let png = B64.decode(v["img"].as_str().unwrap()).unwrap();
+assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+}
+let (st, _, _) = srv.raw_req("GET", "/captcha", &[], "");
+assert_eq!(st, 429);
+}
+#[test]
+fn http_origin_and_pow_edge_cases() {
+let srv = TestServer::start("pow", false);
+// Cross-origin POST rejected
+let (st, _, b) = srv.raw_req("POST", "/pow", &[("Origin", "https://evil.example")], "{}");
+assert_eq!(st, 403);
+assert!(b.contains("origin"));
+// Valid challenge solved once, then verify edge cases
+let (st, _, b) = srv.raw_req("GET", "/challenge", &[], "");
+assert_eq!(st, 200);
+let v: Value = serde_json::from_str(&b).unwrap();
+let ch = v["challenge"].as_str().unwrap().to_string();
+let diff = v["difficulty"].as_u64().unwrap() as u32;
+let mut nonce = 0u32;
+while crypto::lz_bits(&crypto::pow_hash(&ch, nonce)) < diff {
+nonce += 1;
+}
+// u32 overflow collision attempt rejected
+let over_nonce = (1u64 << 32) + nonce as u64;
+let (st, _, _) = srv.raw_req(
+"POST",
+"/pow",
+&[("Origin", "https://kind-hydra.github.io")],
+&json!({"challenge": ch, "nonce": over_nonce}).to_string(),
+);
+assert_eq!(st, 403);
+// Valid nonce succeeds
+let (st, _, b) = srv.raw_req(
+"POST",
+"/pow",
+&[("Origin", "https://kind-hydra.github.io")],
+&json!({"challenge": ch, "nonce": nonce}).to_string(),
+);
+assert_eq!(st, 200);
+assert!(serde_json::from_str::<Value>(&b).unwrap()["token"].is_string());
+// Reusing same challenge fails
+let (st, _, _) = srv.raw_req("POST", "/pow", &[], &json!({"challenge": ch, "nonce": nonce}).to_string());
+assert_eq!(st, 403);
+}
+#[test]
+fn http_encrypted_rpc_replay_mac_ts_and_path() {
+let srv = TestServer::start("rpc", false);
+let (_, _, tok) = srv.get_pow_token();
+// Bad JSON and missing token
+let (st, _, _) = srv.raw_req("POST", "/rpc", &[], "not-json");
+assert_eq!(st, 400);
+let (st, _, _) = srv.raw_req("POST", "/rpc", &[], &json!({"tok": "bad"}).to_string());
+assert_eq!(st, 403);
+// Build valid wire request
+let (cpk, csk, n_b64, body) = srv.seal_wire("/rpc", json!({"i": 7}), now_ms(), &tok);
+// Send a BAD MAC carrying the same nonce first — must NOT poison `seen`
+let bad_body = json!({"e": B64.encode(cpk.as_ref()), "n": n_b64, "c": B64.encode(b"junkjunkjunkjunkjunk"), "tok": tok}).to_string();
+let (st, _, b) = srv.raw_req("POST", "/rpc", &[], &bad_body);
+assert_eq!(st, 403);
+assert!(b.contains("security"));
+// Now the legitimate packet with the same nonce must still succeed!
+let (st, _, rb) = srv.raw_req("POST", "/rpc", &[], &body);
+assert_eq!(st, 200);
+let reply = srv.open_reply(&csk, &rb);
+assert_eq!(reply["rid"], n_b64);
+assert_eq!(reply["data"]["i"], 7);
+// Replaying the legitimate packet must fail
+let (st, _, rb) = srv.raw_req("POST", "/rpc", &[], &body);
+assert_eq!(st, 403);
+assert!(rb.contains("security"));
+// Stale past and future timestamps rejected
+let (_, _, _, old_body) = srv.seal_wire("/rpc", json!({"i": 1}), now_ms() - 200_000, &tok);
+assert_eq!(srv.raw_req("POST", "/rpc", &[], &old_body).0, 403);
+let (_, _, _, fut_body) = srv.seal_wire("/rpc", json!({"i": 1}), now_ms() + 200_000, &tok);
+assert_eq!(srv.raw_req("POST", "/rpc", &[], &fut_body).0, 403);
+// Path mismatch rejected
+let (_, _, _, mm_body) = srv.seal_wire("/send", json!({"i": 1}), now_ms(), &tok);
+assert_eq!(srv.raw_req("POST", "/rpc", &[], &mm_body).0, 403);
+// Oversized /attest rejected with 413; valid /attest succeeds
+let (st, _, _) = srv.raw_req("POST", "/attest", &[], &"x".repeat(5000));
+assert_eq!(st, 413);
+let (st, _, b) = srv.raw_req(
+"POST",
+"/attest",
+&[],
+&json!({"fp": "deadbeef!@#", "score": 1, "hard": false}).to_string(),
+);
+assert_eq!(st, 200);
+assert_eq!(b, "{}");
+}
+#[test]
+fn http_version_handshake_and_shutdown_headers() {
+let srv = TestServer::start("ver", false);
+// Public /version endpoint + exposed headers
+let (st, h, b) = srv.raw_req("GET", "/version", &[], "");
+assert_eq!(st, 200);
+let v: Value = serde_json::from_str(&b).unwrap();
+assert_eq!(v["hash"].as_str().unwrap(), srv.app_hash);
+assert_eq!(v["shutdown"], false);
+assert!(h.contains("x-app-hash: deadbeefdeadbeef"));
+assert!(h.contains("access-control-expose-headers: x-app-hash, x-server-shutdown"));
+let (_, oh, _) = srv.raw_req("OPTIONS", "/rpc", &[], "");
+assert!(oh.contains("access-control-allow-headers: content-type, x-app-hash"));
+assert!(oh.contains("access-control-max-age: 600"));
+let (_, _, tok) = srv.get_pow_token();
+// Stale announced hash -> 409 with the expected hash
+let (_, csk, _, stale_body) = srv.seal_wire("/rpc", json!({"i": 1, "v": "0000000000000000"}), now_ms(), &tok);
+let (st, _, rb) = srv.raw_req("POST", "/rpc", &[], &stale_body);
+assert_eq!(st, 409);
+let e: Value = serde_json::from_str(&rb).unwrap();
+assert_eq!(e["error"], "version");
+assert_eq!(e["expect"].as_str().unwrap(), srv.app_hash);
+let _ = csk;
+// Missing v (legacy client) -> 409 as well
+let (cpk, csk) = box_::gen_keypair();
+let nonce = box_::gen_nonce();
+let n_b64 = B64.encode(nonce.as_ref());
+let plain = serde_json::to_vec(&json!({"path": "/rpc", "ts": now_ms(), "i": 1})).unwrap();
+let ct = box_::seal(&plain, &nonce, &srv.server_pk, &csk);
+let no_v_body = json!({"e": B64.encode(cpk.as_ref()), "n": n_b64, "c": B64.encode(ct), "tok": tok}).to_string();
+assert_eq!(srv.raw_req("POST", "/rpc", &[], &no_v_body).0, 409);
+// Matching hash succeeds
+let (_, csk2, _, ok_body) = srv.seal_wire("/rpc", json!({"i": 2}), now_ms(), &tok);
+let (st, _, rb) = srv.raw_req("POST", "/rpc", &[], &ok_body);
+assert_eq!(st, 200);
+assert_eq!(srv.open_reply(&csk2, &rb)["data"]["i"], 2);
+// /messages header gate: mismatch 409, match 200, absent (legacy) 200
+assert_eq!(srv.raw_req("GET", "/messages?since=0", &[("X-App-Hash", "0000000000000000")], "").0, 409);
+assert_eq!(srv.raw_req("GET", "/messages?since=0", &[("X-App-Hash", srv.app_hash.as_str())], "").0, 200);
+assert_eq!(srv.raw_req("GET", "/messages?since=0", &[], "").0, 200);
+// Shutdown: normal paths 503 + header; /health and /version stay answerable
+srv.shutdown.store(true, SeqCst);
+let (st, h, _) = srv.raw_req("GET", "/messages?since=0", &[], "");
+assert_eq!(st, 503);
+assert!(h.contains("x-server-shutdown: 1"));
+let (st, h, b) = srv.raw_req("GET", "/version", &[], "");
+assert_eq!(st, 200);
+assert!(h.contains("x-server-shutdown: 1"));
+assert_eq!(serde_json::from_str::<Value>(&b).unwrap()["shutdown"], true);
+let (st, h, _) = srv.raw_req("GET", "/health", &[], "");
+assert_eq!(st, 200);
+assert!(h.contains("x-server-shutdown: 1"));
+assert_eq!(srv.raw_req("POST", "/rpc", &[], &ok_body).0, 503);
+}
+#[test]
+fn http_register_send_upload_media_and_reg_rate_limit() {
+let srv = TestServer::start("flow", false);
+let (_, _, tok) = srv.get_pow_token();
+let user_tok = "f".repeat(64);
+let reg = |user: &str, utok: &str, cid: &str, capt: &str, ip: &str| -> Value {
+let (_, csk, _, body) = srv.seal_wire(
+"/register",
+json!({"user": user, "token": utok, "cid": cid, "capt": capt}),
+now_ms(),
+&tok,
+);
+let (st, _, rb) = srv.raw_req("POST", "/register", &[("X-Forwarded-For", ip)], &body);
+assert_eq!(st, 200);
+srv.open_reply(&csk, &rb)
+};
+// Wrong captcha fails
+let r = reg("alice", &user_tok, "bad-cid", "WRONG", "10.0.0.1");
+assert_eq!(r["ok"], false);
+assert_eq!(r["error"], "captcha");
+// Weak token fails even with valid captcha
+let (cid, _) = srv.captcha.issue().unwrap();
+let ans = srv.captcha.answer_for(&cid).unwrap();
+let r = reg("alice", "weak", &cid, &ans, "10.0.0.1");
+assert_eq!(r["ok"], false);
+assert_eq!(r["error"], "bad token");
+// Valid registration succeeds
+let (cid, _) = srv.captcha.issue().unwrap();
+let ans = srv.captcha.answer_for(&cid).unwrap();
+let r = reg("alice", &user_tok, &cid, &ans, "10.0.0.1");
+assert_eq!(r["ok"], true);
+// /send validations
+let send = |payload: Value| -> Value {
+let (_, csk, _, body) = srv.seal_wire("/send", payload, now_ms(), &tok);
+let (st, _, rb) = srv.raw_req("POST", "/send", &[], &body);
+assert_eq!(st, 200);
+srv.open_reply(&csk, &rb)
+};
+assert_eq!(send(json!({"user": "alice", "token": "e".repeat(64), "text": "hi"}))["error"], "auth");
+assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "x".repeat(16_001)}))["error"], "message too long");
+assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "", "media": "../bad"}))["error"], "bad media id");
+assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "hi", "kind": "html"}))["error"], "bad kind");
+assert_eq!(send(json!({"user": "alice", "token": user_tok, "text": "hello room", "media": "", "kind": "text"}))["ok"], true);
+let (st, _, mb) = srv.raw_req("GET", "/messages?since=0&ignored=yes", &[], "");
+assert_eq!(st, 200);
+let msgs: Vec<Value> = serde_json::from_str(&mb).unwrap();
+assert_eq!(msgs.len(), 1);
+assert_eq!(msgs[0]["text"], "hello room");
+// /upload MIME downgrade + sanitized filename + headers + traversal rejection
+let (_, csk, _, ubody) = srv.seal_wire(
+"/upload",
+json!({"user": "alice", "token": user_tok, "mime": "text/html", "name": "../../notes\"\r\n.txt", "data": B64.encode(b"<b>hi</b>")}),
+now_ms(),
+&tok,
+);
+let (st, _, urb) = srv.raw_req("POST", "/upload", &[], &ubody);
+assert_eq!(st, 200);
+let ur = srv.open_reply(&csk, &urb);
+assert_eq!(ur["ok"], true);
+assert_eq!(ur["name"], "notes.txt");
+let mid = ur["media"].as_str().unwrap();
+let (st, h, mdata) = srv.raw_req("GET", &format!("/media/{mid}"), &[], "");
+assert_eq!(st, 200);
+assert_eq!(mdata, "<b>hi</b>");
+assert!(h.contains("content-type: application/octet-stream"));
+assert!(h.contains("content-disposition: attachment; filename=\"notes.txt\""));
+assert!(h.contains("x-content-type-options: nosniff"));
+assert_eq!(srv.raw_req("GET", "/media/../chat_state.zst", &[], "").0, 404);
+// /upload arbitrary unknown extension (.exe / empty MIME)
+let (_, csk, _, ebody) = srv.seal_wire(
+"/upload",
+json!({"user": "alice", "token": user_tok, "mime": "", "name": "setup.exe", "data": B64.encode(b"MZ1234")}),
+now_ms(),
+&tok,
+);
+let (st, _, erb) = srv.raw_req("POST", "/upload", &[], &ebody);
+assert_eq!(st, 200);
+let er = srv.open_reply(&csk, &erb);
+assert_eq!(er["ok"], true);
+assert_eq!(er["name"], "setup.exe");
+let eid = er["media"].as_str().unwrap();
+let (st, eh, edata) = srv.raw_req("GET", &format!("/media/{eid}"), &[], "");
+assert_eq!(st, 200);
+assert_eq!(edata, "MZ1234");
+assert!(eh.contains("content-type: application/octet-stream"));
+assert!(eh.contains("content-disposition: attachment; filename=\"setup.exe\""));
+// /register rate limit: 4 more allowed from 10.0.0.1 (total 5), 6th hits 429 even if CF-Connecting-IP spoofed!
+for i in 1..5 {
+let (cid, _) = srv.captcha.issue().unwrap();
+let ans = srv.captcha.answer_for(&cid).unwrap();
+let r = reg(&format!("user{i}"), &user_tok, &cid, &ans, "10.0.0.1");
+assert_eq!(r["ok"], true);
+}
+let (cid, _) = srv.captcha.issue().unwrap();
+let ans = srv.captcha.answer_for(&cid).unwrap();
+let (_, csk, _, body) = srv.seal_wire(
+"/register",
+json!({"user": "blocked", "token": user_tok, "cid": cid, "capt": ans}),
+now_ms(),
+&tok,
+);
+let (st, _, rb) = srv.raw_req(
+"POST",
+"/register",
+&[("CF-Connecting-IP", "99.99.99.99"), ("X-Forwarded-For", "10.0.0.1")],
+&body,
+);
+assert_eq!(st, 429);
+assert!(rb.contains("rate"));
+let _ = csk;
+}
 }

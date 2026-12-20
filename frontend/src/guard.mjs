@@ -98,9 +98,9 @@ export async function assess(sabotageMode = null) {
   const c2 = (await timeout(canvas2d(), 2000)) || "";
   const a = await timeout(audio(), 2000);
   const e = env(), integ = integrity(), m = mathfp();
-  const hard = e.webdriver || e.headlessUA || e.cdc || !integ.fetch || !integ.toString || !integ.wasm;
+  const hard = e.webdriver || e.headlessUA || e.cdc || !integ.fetch || !integ.toString || !integ.eval || !integ.canvas || !integ.webgl || !integ.wasm;
   let soft = 0;
-  if (e.noChrome) soft++; if (e.plugins === 0) soft++; if (e.langs === 0) soft++;
+  if (e.plugins === 0) soft++; if (e.langs === 0) soft++;
   if (e.cores <= 2) soft++; if (e.mem && e.mem <= 2) soft++;
   if (/swiftshader|llvmpipe|software/i.test(g.renderer || "")) soft += 2;
   if (!g.webgl) soft++; if (!a) soft++;

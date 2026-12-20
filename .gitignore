@@ -9,3 +9,9 @@ media/
 tunnel.log
 supervisor.log
 operator.key
+serveo_known_hosts
+chat_state.zst.tmp
+fix.sh
+bundle.txt
+*.key
+.env

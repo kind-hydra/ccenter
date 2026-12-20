@@ -78,17 +78,23 @@ fn command(cmd: &str, shared: &SharedChild, port: u16, listen_fd: i32) -> bool {
     match cmd.trim() {
         "" => {}
         "help" => log::log("sys", "commands: help | url | status | clear | restart | reload | quit"),
-        "url" => log::log("sys", &format!("tunnel: {}", std::fs::read_to_string("tunnel.txt").unwrap_or_default().trim())),
+        "url" => {
+            let s = std::fs::read_to_string(crate::config::state_path("tunnel.txt"))
+                .or_else(|_| std::fs::read_to_string("tunnel.txt"))
+                .unwrap_or_default();
+            log::log("sys", &format!("tunnel: {}", s.trim()));
+        }
         "status" => log::log("sys", &format!("backend={} port={} logs={}", std::env::var("TUNNEL").unwrap_or_else(|_| "se".into()), port, log::snapshot().len())),
         "clear" => log::clear(),
-        "restart" => { if let Some(pid) = *shared.lock().unwrap() { unsafe { libc::kill(pid as i32, libc::SIGTERM); } } log::log("tunnel", "restarting…"); }
+        "restart" => { if let Some(pid) = *shared.lock().unwrap_or_else(|e| e.into_inner()) { unsafe { libc::kill(pid as i32, libc::SIGTERM); } } log::log("tunnel", "restarting…"); }
         "reload" => {
             log::log("sys", "rebuilding…");
             let out = std::process::Command::new("cargo").args(["build", "--release", "--manifest-path", "backend/Cargo.toml"]).output();
             match out { Ok(o) if o.status.success() => {}, Ok(o) => { log::log("fail", &format!("build failed: {}", String::from_utf8_lossy(&o.stderr).chars().take(300).collect::<String>())); return false; } Err(e) => { log::log("fail", &format!("cargo: {e}")); return false; } }
+            if listen_fd < 3 { log::log("fail", "invalid listen fd"); return false; }
             unsafe { libc::fcntl(listen_fd, libc::F_SETFD, 0); }
             let exe = std::env::current_exe().unwrap();
-            let pid = *shared.lock().unwrap();
+            let pid = *shared.lock().unwrap_or_else(|e| e.into_inner());
             let mut cmd = std::process::Command::new(exe);
             cmd.arg("run").env("CCENTER_LISTEN_FD", listen_fd.to_string());
             if let Some(p) = pid { cmd.env("CCENTER_SSH_PID", p.to_string()); }

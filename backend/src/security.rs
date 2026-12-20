@@ -1,10 +1,15 @@
 use crate::log;
+use anyhow::{anyhow, Result};
 use libseccomp::{ScmpAction, ScmpArgCompare, ScmpCompareOp, ScmpFilterContext, ScmpSyscall};
 
-pub fn harden() {
-    // lock all current+future pages so secrets never hit swap
-    unsafe { if libc::mlockall(libc::MCL_CURRENT) != 0 { log::log("sys", "mlockall unavailable (raise RLIMIT_MEMLOCK)"); } }
-    // seccomp: enforce W^X (no writable+executable pages) + deny dangerous syscalls
+pub fn harden() -> Result<()> {
+    // lock all current+future pages so secrets loaded after harden() never hit swap
+    unsafe {
+        if libc::mlockall(libc::MCL_CURRENT | libc::MCL_FUTURE) != 0 {
+            log::log("sys", "mlockall unavailable (raise RLIMIT_MEMLOCK)");
+        }
+    }
+    // seccomp: enforce W^X (no writable+executable pages) + deny dangerous syscalls (fail closed)
     let res = (|| -> Result<(), Box<dyn std::error::Error>> {
         let mut ctx = ScmpFilterContext::new(ScmpAction::Allow)?;
         let wx = (libc::PROT_WRITE | libc::PROT_EXEC) as u64;
@@ -21,7 +26,14 @@ pub fn harden() {
         Ok(())
     })();
     match res {
-        Ok(_) => log::log("sys", "seccomp: W^X + denylist active"),
-        Err(e) => log::log("sys", &format!("seccomp failed: {e}")),
+        Ok(_) => {
+            log::log("sys", "seccomp: W^X + denylist active");
+            Ok(())
+        }
+        Err(e) => {
+            let msg = format!("seccomp failed: {e}");
+            log::log("fail", &msg);
+            Err(anyhow!(msg))
+        }
     }
 }
