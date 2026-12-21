@@ -210,3 +210,23 @@ test("status strip rule is ID-scoped (cannot hit messages)", () => {
   assert.doesNotMatch(css, /#app \.pending/);
   assert.match(css, /#app #pending/);
 });
+
+// cc-auth-gate tests
+test("auth: stored identity is server-verified via /auth before use", () => {
+  const s = main.indexOf("async function load(");
+  const e = main.indexOf("function enterChat(", s);
+  const body = main.slice(s, e);
+  assert.ok(s > -1 && e > s);
+  assert.match(body, /rpc\("\/auth"/);
+  assert.ok(body.indexOf('rpc("/auth"') < body.indexOf("me=acct"), "probe must precede accepting identity");
+});
+test("auth: rejected identity is cleared; network error preserves it", () => {
+  const s = main.indexOf("async function load(");
+  const body = main.slice(s, main.indexOf("function enterChat(", s));
+  assert.match(body, /if\(!r\.ok\)\{ await clearIdentity\(\)/);
+  assert.match(body, /catch\(e\)\{ \$\("setuperr"\)\.textContent="could not verify identity/);
+});
+test("auth: enterChat requires a verified identity; file-restore still probes", () => {
+  assert.match(main, /function enterChat\(\)\{ if\(!me\)return;/);
+  assert.match(main, /rpc\("\/auth",probe\)/);
+});
