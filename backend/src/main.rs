@@ -1,9 +1,9 @@
-mod config; mod crypto; mod log; mod chat; mod captcha; mod security; mod rpc; mod tui; mod tunnel; mod memory;
+mod config; mod crypto; mod log; mod chat; mod captcha; mod rpc; mod tunnel; mod memory;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use config::Config;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use tunnel::{Github, SharedChild};
 use zeroize::Zeroize;
@@ -38,7 +38,7 @@ fn parse_listen_fd(raw: &str) -> Result<std::os::unix::io::RawFd> {
     Ok(fd)
 }
 fn run(cfg: Config) -> Result<()> {
-    crypto::init();security::harden()?;if config::state_path("captcha.off").exists() { log::log("sys", "WRN captcha disabled (captcha.off present)"); }
+    crypto::init();if config::state_path("captcha.off").exists() { log::log("sys", "WRN captcha disabled (captcha.off present)"); }
     log::tail_file("supervisor.log", "supervisor");
     let sk = crypto::load_secret()?;
     let gh = Arc::new(Github { owner: cfg.owner.clone(), repo: cfg.repo.clone(), token: token()? });
@@ -54,19 +54,14 @@ fn run(cfg: Config) -> Result<()> {
             std::env::var("CCENTER_RPC_PORT").ok().and_then(|x| x.parse().ok()).unwrap_or(cfg.port),
         ))?,
     };
-    let listen_fd = std::os::unix::io::AsRawFd::as_raw_fd(&listener);
+    
     let app_hash = config::app_hash();
     log::log("sys", &format!("build hash: {app_hash}"));
     { let origin = cfg.origin(); let sh = shutdown.clone(); let ho = handoff.clone();
       std::thread::spawn(move || { if let Err(e) = rpc::serve(listener, origin, sk, app_hash, sh, ho) { log::log("fail", &format!("rpc: {e}")); } }); }
     tunnel::run(cfg.port, shared.clone(), shutdown.clone(), gh, cfg.site());
     log::log("sys", "console ready — 'help' for commands, Esc/Ctrl+C to quit");
-    tui::run(shutdown.clone(), shared.clone(), cfg.port, listen_fd, handoff.clone())?;
-    shutdown.store(true, SeqCst);
-    // Give polling clients a brief grace window to observe X-Server-Shutdown: 1 and reload.
-    std::thread::sleep(std::time::Duration::from_millis(1200));
-    if let Some(pid) = *shared.lock().unwrap_or_else(|e| e.into_inner()) { unsafe { libc::kill(pid as i32, libc::SIGTERM); } }
-    Ok(())
+    loop { std::thread::sleep(std::time::Duration::from_millis(500)); }
 }
 fn keygen() -> Result<()> {
     crypto::init();
