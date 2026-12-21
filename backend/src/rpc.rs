@@ -20,7 +20,7 @@ pub struct State {
     seen: Mutex<HashMap<String, i64>>, pow: Mutex<HashMap<String, (i64, u32)>>, tokens: Mutex<HashMap<String, i64>>,
     rate: Mutex<HashMap<String, (f64, i64)>>, pub_rate: Mutex<HashMap<String, (f64, i64)>>,
     tok_rate: Mutex<HashMap<String, (f64, i64)>>, capt_rate: Mutex<HashMap<String, (f64, i64)>>,
-    reg_rate: Mutex<HashMap<String, (u32, i64)>>, captcha: Arc<Captcha>, chat: Arc<Chat>,
+    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, captcha: Arc<Captcha>, chat: Arc<Chat>,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64 }
@@ -28,7 +28,7 @@ fn make_state(origin: String, sk: box_::SecretKey, trust_cf: bool, chat: Arc<Cha
     Arc::new(State { sk, origin, trust_cf, app_hash, core_hash: Mutex::new(core_version()),
         seen: Mutex::new(HashMap::new()), pow: Mutex::new(HashMap::new()), tokens: Mutex::new(HashMap::new()),
         rate: Mutex::new(HashMap::new()), pub_rate: Mutex::new(HashMap::new()), tok_rate: Mutex::new(HashMap::new()),
-        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), captcha, chat })
+        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), pow_ok: Mutex::new(HashMap::new()), attested: Mutex::new(HashMap::new()), captcha, chat })
 }
 fn hdr_safe(k: &[u8], v: &[u8]) -> Header {
     let clean: Vec<u8> = v.iter().copied().filter(|b| *b >= 0x20 && *b != 0x7f).collect();
@@ -103,8 +103,16 @@ fn handle(mut req: tiny_http::Request, st: Arc<State>) {
           p.insert(ch.clone(), (now, POW_BITS)); }
         respond(req, 200, json!({"challenge": ch, "difficulty": POW_BITS}).to_string(), &st); return;
     }
+    if m == Method::Post && path == "/attest" {
+        if !take_bucket(&st.pub_rate, &ip, 10.0, 0.0005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
+        let _ = read_limited(&mut req, 4096);
+        lock(&st.attested).insert(ip.clone(), now);
+        respond(req, 200, "{}".into(), &st); return;
+    }
     if m == Method::Get && path == "/captcha" {
         if !take_bucket(&st.capt_rate, &ip, 6.0, 0.0002, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
+        let verified = { let p = lock(&st.pow_ok); let a = lock(&st.attested); p.get(&ip).map(|t| now - *t < 900_000).unwrap_or(false) && a.get(&ip).map(|t| now - *t < 900_000).unwrap_or(false) };
+        if !verified { respond(req, 403, "{\"error\":\"verify\"}".into(), &st); return; }
         match st.captcha.issue() { Some((id, img)) => respond(req, 200, json!({"id": id, "img": B64.encode(img)}).to_string(), &st),
             None => respond(req, 503, "{\"error\":\"captcha\"}".into(), &st) } return;
     }
@@ -127,7 +135,7 @@ fn handle(mut req: tiny_http::Request, st: Arc<State>) {
             match p.get(ch) { Some((_, d)) => crypto::lz_bits(&crypto::pow_hash(ch, nonce as u32)) >= *d, None => false } };
         if !ok { respond(req, 403, "{\"error\":\"pow\"}".into(), &st); return; }
         lock(&st.pow).remove(ch);
-        let tok = crypto::rand_hex16(); lock(&st.tokens).insert(tok.clone(), now + TOKEN_TTL_MS);
+        let tok = crypto::rand_hex16(); lock(&st.tokens).insert(tok.clone(), now + TOKEN_TTL_MS); lock(&st.pow_ok).insert(ip.clone(), now);
         respond(req, 200, json!({"token": tok}).to_string(), &st); return;
     }
     if m == Method::Post && (path == "/register" || path == "/auth" || path == "/bootstrap" || path == "/rpc") {

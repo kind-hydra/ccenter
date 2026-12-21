@@ -43,15 +43,35 @@ function captchaOverlay(on){
     const sp = document.createElement("div"); sp.className = "cap-spin"; ov.appendChild(sp); row.appendChild(ov); }
   ov.classList.toggle("on", on);
 }
+function envBlocked(){
+  try {
+    const native = f => /\{\s*\[native code\]\s*\}/.test(Function.prototype.toString.call(f));
+    if(navigator.webdriver === true) return true;
+    if(/HeadlessChrome|PhantomJS|Selenium|puppeteer|playwright/i.test(navigator.userAgent)) return true;
+    if(Object.keys(window).some(k => /cdc_|domAutomation|__selenium|__webdriver/.test(k))) return true;
+    if(!native(window.fetch) || !native(Function.prototype.toString) || !native(window.eval)) return true;
+    if(typeof WebAssembly !== "object") return true;
+    return false;
+  } catch(_){ return true; }
+}
+async function captchaGate(){
+  try { await rpc("/rpc", { i: 0 }); } catch(e){ return "secure channel not ready — refresh the page"; }
+  if(envBlocked()) return "environment check failed — automated client blocked";
+  try { await vf("/attest", { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" }); }
+  catch(_){ return "verification failed — refresh the page"; }
+  return null;
+}
 async function loadCaptcha(){
   const t0 = Date.now();
-  captchaOverlay(true);
+  if(typeof captchaOverlay === "function") captchaOverlay(true);
+  const deny = await captchaGate();
+  if(deny){ if(typeof captchaOverlay === "function") captchaOverlay(false); const e=$("setuperr"); if(e) e.textContent = deny; return; }
   try { const c = await (await vf("/captcha")).json(); captchaId = c.id;
     const i = $("captcha-img"); if(i) i.src = "data:image/png;base64," + c.img;
     const inp = $("captcha"); if(inp) inp.value = "";
     clearTimeout(captchaTimer); captchaTimer = setTimeout(() => { captchaId = ""; }, 30000);
   } catch(_){}
-  setTimeout(() => captchaOverlay(false), Math.max(0, 450 - (Date.now() - t0)));
+  if(typeof captchaOverlay === "function") setTimeout(() => captchaOverlay(false), Math.max(0, 450 - (Date.now() - t0)));
 }
 async function create(){
   const u = $("username").value.trim(); if(!u) return;
@@ -76,7 +96,7 @@ async function restoreFromFile(file){
 }
 function injectStyle(){ if(document.getElementById("cc-extra-style")) return;
   const s = document.createElement("style"); s.id = "cc-extra-style";
-  s.textContent = "#captcha-img{width:100%;height:auto;display:block;border-radius:8px;cursor:pointer}.btn-spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:cc-spin .7s linear infinite;display:inline-block;vertical-align:-3px}@keyframes cc-spin{to{transform:rotate(360deg)}}.captcharow{position:relative}.captcha-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(128,128,128,.55);border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s ease}.captcha-ov.on{opacity:1}.cap-spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:cc-spin .7s linear infinite;opacity:0;transition:opacity .25s ease .15s}.captcha-ov.on .cap-spin{opacity:1}@media (prefers-reduced-motion:reduce){.btn-spin,.cap-spin{animation:none}}";
+  s.textContent = "#captcha-img{width:100%;aspect-ratio:360/110;height:auto;object-fit:contain;display:block;border-radius:8px;cursor:pointer;background:#000}.btn-spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:cc-spin .7s linear infinite;display:inline-block;vertical-align:-3px}@keyframes cc-spin{to{transform:rotate(360deg)}}.captcharow{position:relative}.captcha-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(128,128,128,.55);border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s ease}.captcha-ov.on{opacity:1}.cap-spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:cc-spin .7s linear infinite;opacity:0;transition:opacity .25s ease .15s}.captcha-ov.on .cap-spin{opacity:1}@media (prefers-reduced-motion:reduce){.btn-spin,.cap-spin{animation:none}}";
   document.head.appendChild(s);
 }
 async function bootUI(){
