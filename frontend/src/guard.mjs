@@ -68,6 +68,7 @@ async function audio() {
 }
 function env() {
   const e = {};
+e.ua = navigator.userAgent; e.platform = navigator.platform;
   e.webdriver = navigator.webdriver === true;
   e.headlessUA = /HeadlessChrome|PhantomJS|Selenium|puppeteer|playwright/i.test(navigator.userAgent);
   e.noChrome = !window.chrome;

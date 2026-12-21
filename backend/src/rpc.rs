@@ -20,7 +20,7 @@ pub struct State {
     seen: Mutex<HashMap<String, i64>>, pow: Mutex<HashMap<String, (i64, u32)>>, tokens: Mutex<HashMap<String, i64>>,
     rate: Mutex<HashMap<String, (f64, i64)>>, pub_rate: Mutex<HashMap<String, (f64, i64)>>,
     tok_rate: Mutex<HashMap<String, (f64, i64)>>, capt_rate: Mutex<HashMap<String, (f64, i64)>>,
-    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, captcha: Arc<Captcha>, chat: Arc<Chat>,
+    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, attest_nonces: Mutex<HashMap<String, i64>>, baseline: Mutex<HashMap<String, String>>, fp_users: Mutex<HashMap<String, Vec<String>>>, captcha: Arc<Captcha>, chat: Arc<Chat>,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64 }
@@ -28,7 +28,7 @@ fn make_state(origin: String, sk: box_::SecretKey, trust_cf: bool, chat: Arc<Cha
     Arc::new(State { sk, origin, trust_cf, app_hash, core_hash: Mutex::new(core_version()),
         seen: Mutex::new(HashMap::new()), pow: Mutex::new(HashMap::new()), tokens: Mutex::new(HashMap::new()),
         rate: Mutex::new(HashMap::new()), pub_rate: Mutex::new(HashMap::new()), tok_rate: Mutex::new(HashMap::new()),
-        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), pow_ok: Mutex::new(HashMap::new()), attested: Mutex::new(HashMap::new()), captcha, chat })
+        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), pow_ok: Mutex::new(HashMap::new()), attested: Mutex::new(HashMap::new()), attest_nonces: Mutex::new(HashMap::new()), baseline: Mutex::new(HashMap::new()), fp_users: Mutex::new(HashMap::new()), captcha, chat })
 }
 fn hdr_safe(k: &[u8], v: &[u8]) -> Header {
     let clean: Vec<u8> = v.iter().copied().filter(|b| *b >= 0x20 && *b != 0x7f).collect();
@@ -83,6 +83,32 @@ fn core_version() -> String { std::env::var("CCENTER_CORE_VERSION").ok().filter(
     .or_else(|| std::fs::read_to_string(config::state_path("core.version")).ok()).map(|s| s.trim().to_string()).unwrap_or_default() }
 fn sha256_hex(b: &[u8]) -> String { sodiumoxide::crypto::hash::sha256::hash(b).as_ref().iter().map(|x| format!("{x:02x}")).collect() }
 fn main_hash() -> String { std::fs::read(config::state_path("main.js")).map(|b| sha256_hex(&b)).unwrap_or_default() }
+fn decode_payload(b: &[u8]) -> Option<Value> {
+let v: Value = serde_json::from_slice(b).ok()?;
+Some(v.get("signals").cloned().unwrap_or(v))
+}
+fn evaluate_signals(s: &Value) -> (u32, Vec<&'static str>) {
+let (mut score, mut f) = (0u32, Vec::new());
+let g = &s["gpu"]; let e = &s["env"]; let it = &s["integrity"];
+let renderer = g["renderer"].as_str().unwrap_or("").to_lowercase();
+let ua = e["ua"].as_str().unwrap_or("").to_lowercase();
+if e["webdriver"].as_bool() == Some(true) { score += 100; f.push("webdriver"); }
+if e["cdc"].as_bool() == Some(true) { score += 100; f.push("cdc"); }
+if e["headlessUA"].as_bool() == Some(true) { score += 100; f.push("headless-ua"); }
+if renderer.contains("swiftshader") || renderer.contains("llvmpipe") || renderer.contains("software") { score += 40; f.push("software-gl"); }
+for k in ["fetch","toString","eval","canvas","webgl","wasm"] { if it[k].as_bool() == Some(false) { score += 60; f.push("hooked"); break; } }
+if ua.contains("chrome") && e["noChrome"].as_bool() == Some(true) { score += 20; f.push("no-chrome-obj"); }
+if ua.contains("windows") && renderer.contains("apple") { score += 30; f.push("ua-gpu-mismatch"); }
+if ua.contains("mac") && (renderer.contains("angle (nvidia") || renderer.contains("direct3d")) { score += 30; f.push("ua-gpu-mismatch"); }
+if (ua.contains("android") || ua.contains("iphone")) && e["touch"].as_u64() == Some(0) { score += 20; f.push("mobile-no-touch"); }
+if !renderer.is_empty() && g["webgl"].as_str().unwrap_or("").is_empty() { score += 15; f.push("gl-no-render"); }
+if s["canvas"].as_str().unwrap_or("").is_empty() { score += 15; f.push("no-canvas"); }
+if e["cores"].as_u64().unwrap_or(0) <= 2 { score += 10; }
+if e["mem"].as_u64().unwrap_or(99) <= 2 { score += 10; }
+if e["langs"].as_u64() == Some(0) { score += 5; }
+if e["plugins"].as_u64() == Some(0) { score += 5; }
+(score, f)
+}
 fn handle(mut req: tiny_http::Request, st: Arc<State>) {
     let now = now_ms(); let ip = client_ip(&req, st.trust_cf);
     let url = req.url().to_string(); let path = url.split('?').next().unwrap_or("").to_string();
@@ -103,13 +129,34 @@ fn handle(mut req: tiny_http::Request, st: Arc<State>) {
           p.insert(ch.clone(), (now, POW_BITS)); }
         respond(req, 200, json!({"challenge": ch, "difficulty": POW_BITS}).to_string(), &st); return;
     }
-    if m == Method::Post && path == "/attest" {
-        if !take_bucket(&st.pub_rate, &ip, 10.0, 0.0005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
-        let _ = read_limited(&mut req, 4096);
-        lock(&st.attested).insert(ip.clone(), now);
-        respond(req, 200, "{}".into(), &st); return;
-    }
-    if m == Method::Get && path == "/captcha" {
+    if m == Method::Get && path == "/attest-challenge" {
+if !take_bucket(&st.pub_rate, &ip, 10.0, 0.0005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
+let nonce = crypto::rand_hex16();
+{ let mut n = lock(&st.attest_nonces); n.retain(|_, ts| now - *ts < 120_000);
+if n.len() >= MAX_MAP { drop(n); respond(req, 503, "{\"error\":\"busy\"}".into(), &st); return; }
+n.insert(nonce.clone(), now); }
+respond(req, 200, json!({"nonce": nonce}).to_string(), &st); return;
+}
+if m == Method::Post && path == "/attest" {
+if !take_bucket(&st.pub_rate, &ip, 10.0, 0.0005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
+let b = match read_limited(&mut req, 8192) { Ok(b) => b, Err(_) => { respond(req, 400, "{}".into(), &st); return; } };
+let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
+let pow_ok = lock(&st.pow_ok).get(&ip).map(|ts| now - *ts < 900_000).unwrap_or(false);
+if !pow_ok { respond(req, 403, "{\"error\":\"pow\"}".into(), &st); return; }
+let nonce = v["nonce"].as_str().unwrap_or("");
+let nonce_ok = { let mut n = lock(&st.attest_nonces); n.retain(|_, ts| now - *ts < 120_000);
+let ok = n.get(nonce).map(|ts| now - *ts < 120_000).unwrap_or(false); n.remove(nonce); ok };
+if !nonce_ok { respond(req, 403, "{\"error\":\"nonce\"}".into(), &st); return; }
+let signals = match decode_payload(&b) { Some(s) => s, None => { respond(req, 400, "{}".into(), &st); return; } };
+let (score, flags) = evaluate_signals(&signals);
+let fp = sha256_hex(format!("{}|{}|{}", signals["gpu"]["webgl"].as_str().unwrap_or(""), signals["canvas"].as_str().unwrap_or(""), signals["audio"].as_str().unwrap_or("")).as_bytes());
+let farm = { let mut fu = lock(&st.fp_users); let en = fu.entry(fp.clone()).or_default(); if !en.contains(&ip) { en.push(ip.clone()); } en.len() };
+let drift = { let mut bl = lock(&st.baseline); let base = bl.entry(ip.clone()).or_insert_with(|| fp.clone()); let d = base != &fp; *base = fp.clone(); d };
+let pass = score < 40 && farm <= 3;
+if pass { lock(&st.attested).insert(ip.clone(), now); }
+respond(req, 200, json!({"ok": pass, "score": score, "flags": flags, "farm": farm > 3, "drift": drift}).to_string(), &st); return;
+}
+if m == Method::Get && path == "/captcha" {
         if !take_bucket(&st.capt_rate, &ip, 6.0, 0.0002, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
         let verified = { let p = lock(&st.pow_ok); let a = lock(&st.attested); p.get(&ip).map(|t| now - *t < 900_000).unwrap_or(false) && a.get(&ip).map(|t| now - *t < 900_000).unwrap_or(false) };
         if !verified { respond(req, 403, "{\"error\":\"verify\"}".into(), &st); return; }
@@ -278,4 +325,18 @@ mod tests {
         assert!(h.contains("access-control-allow-headers: content-type, x-app-hash")); assert!(h.contains("access-control-max-age: 600"));
         let (s, _, b) = raw(&addr, "POST", "/pow", &[("Origin", "https://evil.example")], "{}"); assert_eq!(s, 403); assert!(b.contains("origin"));
     }
+}
+
+#[cfg(test)]
+mod attest_eval_tests {
+use super::*;
+#[test] fn evaluate_flags_headless_and_accepts_clean() {
+let bad = json!({"env":{"webdriver":true,"ua":"HeadlessChrome","cdc":true,"touch":0,"cores":2,"mem":2,"langs":0,"plugins":0,"noChrome":true},
+"gpu":{"renderer":"SwiftShader","webgl":""},"integrity":{"fetch":false},"canvas":"","audio":""});
+let (s, f) = evaluate_signals(&bad);
+assert!(s >= 100); assert!(f.contains(&"webdriver")); assert!(f.contains(&"software-gl")); assert!(f.contains(&"hooked"));
+let good = json!({"env":{"webdriver":false,"ua":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120","cdc":false,"touch":0,"cores":8,"mem":8,"langs":2,"plugins":3,"noChrome":false},
+"gpu":{"renderer":"ANGLE (NVIDIA)","webgl":"abc"},"integrity":{"fetch":true,"toString":true,"eval":true,"canvas":true,"webgl":true,"wasm":true},"canvas":"c","audio":"a"});
+let (s2, _) = evaluate_signals(&good); assert!(s2 < 40, "clean score {s2}");
+}
 }

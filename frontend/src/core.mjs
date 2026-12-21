@@ -1,5 +1,5 @@
 import { init, newSession, seal, open } from "./secure.mjs";
-import { solvePow } from "./guard.mjs";
+import { solvePow, assess } from "./guard.mjs";
 import { STABLE_URL } from "./config.mjs";
 import * as persist from "./persist.mjs";
 import { CORE_VERSION } from "./coreversion.mjs";
@@ -81,7 +81,8 @@ sess = newSession();
     await connect();
     stage("Connecting", "Bootstrapping UI"); setBar(85);
     
-    const b = await rpc("/bootstrap", {});
+    try { const att = await assess(); const ch = await (await vf("/attest-challenge")).json().catch(() => ({})); await vf("/attest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nonce: ch.nonce || "", v: CORE_VERSION, signals: att.signals }) }).catch(() => {}); } catch (_) {}
+const b = await rpc("/bootstrap", {});
     stage("Ready", "Opening workspace"); setBar(100);
     await sleep(250);
     setInterval(async () => { try { await applyBootstrap(await rpc("/bootstrap", {})); } catch (e) { console.warn("bootstrap poll failed:", e); } }, 15000); try { await applyBootstrap(b); } catch (e) { console.warn("initial main load failed:", e); stage("Updating", "Waiting for main.js…"); } sizeWrap();
