@@ -1,5 +1,5 @@
 import { init, newSession, seal, open } from "./secure.mjs";
-import { solvePow, assess } from "./guard.mjs";
+import { solvePow } from "./guard.mjs";
 import { STABLE_URL } from "./config.mjs";
 import * as persist from "./persist.mjs";
 import { CORE_VERSION } from "./coreversion.mjs";

@@ -61,3 +61,6 @@ fix.sh
 bundle.txt
 ccenter-audit-*/
 !LICENSE.txt
+frontend/src/vmkey.mjs
+vm.key
+!frontend/build-main.mjs

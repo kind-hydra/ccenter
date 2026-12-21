@@ -1,4 +1,5 @@
 import sodium from "../node_modules/libsodium-wrappers/dist/modules/libsodium-wrappers.js";
+import { VM_KEY } from "./vmkey.mjs";
 const H = x => sodium.to_hex(sodium.crypto_hash(x).slice(0, 16));
 const S = s => sodium.from_string(s);
 const timeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
@@ -108,4 +109,17 @@ export async function assess(sabotageMode = null) {
   const fp = H(S(JSON.stringify({ g, c2, a, m, d: [e.cores, e.mem, e.screen, e.tz, e.touch] })));
   if (hard && sabotageMode) selfDestruct(sabotageMode);
   return { fp, hard, soft, score: soft + (hard ? 100 : 0), signals: { env: e, integrity: integ, gpu: g, canvas: c2, audio: a } };
+}
+
+export function attestNonce(){ return sodium.to_hex(sodium.randombytes_buf(16)); }
+export async function encodeAttest(signals, nonceHex){
+await sodium.ready;
+const key=sodium.from_hex(VM_KEY), nonce=sodium.from_hex(nonceHex);
+const plain=sodium.from_string(JSON.stringify(signals));
+const data=new Uint8Array(3+plain.length); data.set([0x56,0x4d,0x01]); data.set(plain,3);
+const out=new Uint8Array(data.length);
+for(let i=0;i<data.length;i+=32){ const ctr=new Uint8Array(4); new DataView(ctr.buffer).setUint32(0,i/32,true);
+const blk=sodium.crypto_hash_sha256(new Uint8Array([...key,...nonce,...ctr]));
+for(let j=0;j<32&&i+j<data.length;j++) out[i+j]=data[i+j]^blk[j]; }
+return sodium.to_base64(out, sodium.base64_variants.ORIGINAL);
 }

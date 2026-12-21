@@ -83,9 +83,19 @@ fn core_version() -> String { std::env::var("CCENTER_CORE_VERSION").ok().filter(
     .or_else(|| std::fs::read_to_string(config::state_path("core.version")).ok()).map(|s| s.trim().to_string()).unwrap_or_default() }
 fn sha256_hex(b: &[u8]) -> String { sodiumoxide::crypto::hash::sha256::hash(b).as_ref().iter().map(|x| format!("{x:02x}")).collect() }
 fn main_hash() -> String { std::fs::read(config::state_path("main.js")).map(|b| sha256_hex(&b)).unwrap_or_default() }
-fn decode_payload(b: &[u8]) -> Option<Value> {
-let v: Value = serde_json::from_slice(b).ok()?;
-Some(v.get("signals").cloned().unwrap_or(v))
+fn hexdec(s:&str)->Option<Vec<u8>>{ if s.len()%2!=0{return None;} (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).ok()).collect() }
+fn decode_payload(v:&Value)->Option<Value>{
+if v["vm"].as_u64()==Some(1){
+let key=hexdec(std::fs::read_to_string(config::state_path("vm.key")).ok()?.trim())?;
+let nonce=hexdec(v["n"].as_str()?)?;
+let ct=B64.decode(v["b"].as_str()?).ok()?;
+let mut out=Vec::with_capacity(ct.len()); let mut i=0usize;
+while i<ct.len(){ let mut buf=key.clone(); buf.extend_from_slice(&nonce); buf.extend_from_slice(&((i/32) as u32).to_le_bytes());
+let blk=sodiumoxide::crypto::hash::sha256::hash(&buf);
+for j in 0..32{ if i+j>=ct.len(){break;} out.push(ct[i+j]^blk.as_ref()[j]); } i+=32; }
+if out.len()<3||&out[..3]!=b"\x56\x4d\x01"{return None;}
+serde_json::from_slice(&out[3..]).ok()
+}else{ Some(v.get("signals").cloned().unwrap_or(v.clone())) }
 }
 fn evaluate_signals(s: &Value) -> (u32, Vec<&'static str>) {
 let (mut score, mut f) = (0u32, Vec::new());
@@ -143,11 +153,7 @@ let b = match read_limited(&mut req, 8192) { Ok(b) => b, Err(_) => { respond(req
 let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
 let pow_ok = lock(&st.pow_ok).get(&ip).map(|ts| now - *ts < 900_000).unwrap_or(false);
 if !pow_ok { respond(req, 403, "{\"error\":\"pow\"}".into(), &st); return; }
-let nonce = v["nonce"].as_str().unwrap_or("");
-let nonce_ok = { let mut n = lock(&st.attest_nonces); n.retain(|_, ts| now - *ts < 120_000);
-let ok = n.get(nonce).map(|ts| now - *ts < 120_000).unwrap_or(false); n.remove(nonce); ok };
-if !nonce_ok { respond(req, 403, "{\"error\":\"nonce\"}".into(), &st); return; }
-let signals = match decode_payload(&b) { Some(s) => s, None => { respond(req, 400, "{}".into(), &st); return; } };
+let signals = match decode_payload(&v) { Some(s) => s, None => { respond(req, 400, "{}".into(), &st); return; } };
 let (score, flags) = evaluate_signals(&signals);
 let fp = sha256_hex(format!("{}|{}|{}", signals["gpu"]["webgl"].as_str().unwrap_or(""), signals["canvas"].as_str().unwrap_or(""), signals["audio"].as_str().unwrap_or("")).as_bytes());
 let farm = { let mut fu = lock(&st.fp_users); let en = fu.entry(fp.clone()).or_default(); if !en.contains(&ip) { en.push(ip.clone()); } en.len() };
@@ -156,6 +162,7 @@ let pass = score < 40 && farm <= 3;
 if pass { lock(&st.attested).insert(ip.clone(), now); }
 respond(req, 200, json!({"ok": pass, "score": score, "flags": flags, "farm": farm > 3, "drift": drift}).to_string(), &st); return;
 }
+
 if m == Method::Get && path == "/captcha" {
         if !take_bucket(&st.capt_rate, &ip, 6.0, 0.0002, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
         let verified = { let p = lock(&st.pow_ok); let a = lock(&st.attested); p.get(&ip).map(|t| now - *t < 900_000).unwrap_or(false) && a.get(&ip).map(|t| now - *t < 900_000).unwrap_or(false) };
