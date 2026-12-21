@@ -102,10 +102,9 @@ test("ui: media renders below the timestamp line", () => {
   assert.match(main, /\.msg \.filechip\{display:flex/);
   assert.match(main, /\.msg \.media\{display:block/);
 });
-test("ui: pending is muted blue (saturate), snaps to normal on ack", () => {
-  assert.match(main, /\.msg\.pending\{filter:saturate\(\.5\)\}/);
-  assert.doesNotMatch(main, /\.msg\.pending\{[^}]*grayscale\(1\)/);
-  assert.match(main, /node\.classList\.remove\("pending"\)/);
+test("ui: pending is muted blue via .msg-pending (no #app .pending collision)", () => {
+  assert.match(main, /\.msg\.msg-pending\{filter:saturate\(\.5\)\}/);
+  assert.doesNotMatch(main, /classList\.add\("pending"\)/);
 });
 test("ui: file chip downloads via blob (cross-origin safe)", () => {
   assert.match(main, /closest\("a\.filechip"\)/);
@@ -117,14 +116,14 @@ test("ui: entry animation exists and honors reduced motion", () => {
   assert.match(main, /@media \(prefers-reduced-motion:reduce\)\{\.msg\{animation:none\}\}/);
 });
 test("ui: send renders optimistic node before the RPC", () => {
-  const a = main.indexOf('node.classList.add("pending")');
+  const a = main.indexOf('node.classList.add("msg-pending")');
   const b = main.indexOf('await rpc("/send"');
   assert.ok(a > -1 && b > -1 && a < b);
   assert.match(main, /pendingSends\.push\(entry\)/);
 });
 test("ui: send failure marks node failed instead of silently dropping", () => {
   assert.match(main, /node\.classList\.add\("failed"\)/);
-  assert.match(main, /\.msg\.pending\.failed/);
+  assert.match(main, /\.msg\.msg-pending\.failed/);
 });
 test("ui: poll reconciles server echo with optimistic node", () => {
   assert.match(main, /pendingSends\.findIndex/);
@@ -152,7 +151,7 @@ test("send: un-dims on server ack (r.ok), not only on echo", () => {
   const start = main.indexOf("async function send(");
   const end = main.indexOf("async function upload(", start);
   const body = main.slice(start, end > start ? end : undefined);
-  const ack = body.indexOf('node.classList.remove("pending")');
+  const ack = body.indexOf('node.classList.remove("msg-pending")');
   const rpc = body.indexOf('await rpc("/send"');
   assert.ok(start > -1 && rpc > -1 && ack > rpc, "un-dim must follow the /send ack within send()");
 });
@@ -203,4 +202,11 @@ test("helper: static SVG renders as <img> data URL, never dumps markup as text",
 });
 test("ui: file-chip <img> icon is sized 22px", () => {
   assert.match(main, /\.ficon img\{width:22px/);
+});
+
+// cc-collision-tests
+test("status strip rule is ID-scoped (cannot hit messages)", () => {
+  const css = readFileSync(new URL("../static/style.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /#app \.pending/);
+  assert.match(css, /#app #pending/);
 });
