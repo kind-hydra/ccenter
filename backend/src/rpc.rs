@@ -85,7 +85,7 @@ fn sha256_hex(b: &[u8]) -> String { sodiumoxide::crypto::hash::sha256::hash(b).a
 fn main_hash() -> String { std::fs::read(config::state_path("main.js")).map(|b| sha256_hex(&b)).unwrap_or_default() }
 fn hexdec(s:&str)->Option<Vec<u8>>{ if s.len()%2!=0{return None;} (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).ok()).collect() }
 fn decode_payload(v:&Value)->Option<Value>{
-if v["vm"].as_u64()==Some(1){
+if v["vm"].as_u64()!=Some(1){ return None; }
 let key=hexdec(std::fs::read_to_string(config::state_path("vm.key")).ok()?.trim())?;
 let nonce=hexdec(v["n"].as_str()?)?;
 let ct=B64.decode(v["b"].as_str()?).ok()?;
@@ -95,7 +95,6 @@ let blk=sodiumoxide::crypto::hash::sha256::hash(&buf);
 for j in 0..32{ if i+j>=ct.len(){break;} out.push(ct[i+j]^blk.as_ref()[j]); } i+=32; }
 if out.len()<3||&out[..3]!=b"\x56\x4d\x01"{return None;}
 serde_json::from_slice(&out[3..]).ok()
-}else{ Some(v.get("signals").cloned().unwrap_or(v.clone())) }
 }
 fn evaluate_signals(s: &Value) -> (u32, Vec<&'static str>) {
 let (mut score, mut f) = (0u32, Vec::new());
