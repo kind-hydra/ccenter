@@ -9,7 +9,6 @@ impl Config {
         let cfg: Config = toml::from_str(&s)?; validate(&cfg)?; Ok(cfg)
     }
     pub fn origin(&self) -> String { format!("https://{}.github.io", self.owner) }
-    pub fn site(&self)   -> String { format!("https://{}.github.io/{}/", self.owner, self.repo) }
 }
 pub fn state_dir() -> PathBuf {
     std::env::var_os("CCENTER_STATE_DIR").filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
@@ -51,7 +50,6 @@ mod tests {
     fn origin_and_site_format() {
         let cfg = Config { owner: "alice".into(), repo: "demo".into(), port: 8080 };
         assert_eq!(cfg.origin(), "https://alice.github.io");
-        assert_eq!(cfg.site(), "https://alice.github.io/demo/");
     }
 
     #[test]

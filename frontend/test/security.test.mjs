@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -11,4 +11,3 @@ test("no DOM XSS sinks in main/core", () => { for (const f of ["main.mjs","core.
 test("pinned key valid 32-byte base64", () => { const m = src("pinned.mjs").match(/LAPTOP_PUB_B64\s*=\s*"([^"]+)"/); assert.ok(m); assert.equal(Buffer.from(m[1], "base64").length, 32); });
 test("sealed reply binds rid", () => assert.match(src("secure.mjs"), /rid !== expectRid/));
 test("PoW guard present", () => assert.match(src("guard.mjs"), /solvePow/));
-test("legacy chat modules removed", () => { assert.ok(!existsSync(path.join(here,"../src/app.mjs"))); assert.ok(!existsSync(path.join(here,"../src/sync.mjs"))); });

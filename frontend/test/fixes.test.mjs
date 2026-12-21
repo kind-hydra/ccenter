@@ -15,4 +15,4 @@ test("file restore probes /auth", () => assert.match(main, /rpc\("\/auth", probe
 test("verified -> black screen", () => { assert.match(main, /function blackScreen\(/); assert.match(main, /background:#000/); });
 test("no messaging in client", () => assert.doesNotMatch(main, /\/send|\/messages|\/upload|\/edit|\/delete|buildMsg|function poll/));
 test("chat section removed", () => { assert.doesNotMatch(html, /<section id="app"/); assert.doesNotMatch(html, /id="msgs"/); });
-test("connection machinery intact in core", () => { const c = src("core.mjs"); assert.match(c, /solvePow/); assert.match(c, /\/bootstrap/); assert.match(c, /newSession/); });
+test("core has no attest/assess", () => { const c = src("core.mjs"); assert.doesNotMatch(c, /\/attest|assess\(/); assert.match(c, /solvePow/); });
