@@ -191,7 +191,7 @@ if m == Method::Get && path == "/captcha" {
         let tok = crypto::rand_hex16(); lock(&st.tokens).insert(tok.clone(), now + TOKEN_TTL_MS); lock(&st.pow_ok).insert(ip.clone(), now);
         respond(req, 200, json!({"token": tok}).to_string(), &st); return;
     }
-    if m == Method::Post && (path == "/register" || path == "/auth" || path == "/bootstrap" || path == "/rpc") {
+    if m == Method::Post && (path == "/register" || path == "/auth" || path == "/bootstrap" || path == "/rpc" || path == "/session") {
         if !take_bucket(&st.rate, &ip, 20.0, 0.02, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
         let b = match read_limited(&mut req, MAX_BODY_BYTES) { Ok(b) => b, Err(_) => { respond(req, 413, "{\"error\":\"size\"}".into(), &st); return; } };
         let w: Value = match serde_json::from_slice(&b) { Ok(v) => v, Err(_) => { respond(req, 400, "{}".into(), &st); return; } };
@@ -219,6 +219,19 @@ if m == Method::Get && path == "/captcha" {
                         Err(e) => json!({"ok": false, "error": e}) } }
             }
             "/auth" => json!({"ok": st.chat.verify(mm["user"].as_str().unwrap_or(""), mm["token"].as_str().unwrap_or(""))}),
+"/session" => {
+let bucket = |m: &Mutex<HashMap<String,(f64,i64)>>| lock(m).get(&ip).map(|(tk,ts)| json!({"tokens": tk, "ts": ts})).unwrap_or(Value::Null);
+json!({
+"ip": ip, "origin": st.origin, "core": core_version(),
+"pow_ok": lock(&st.pow_ok).get(&ip).copied().unwrap_or(0),
+"attested": lock(&st.attested).get(&ip).copied().unwrap_or(0),
+"baseline": lock(&st.baseline).get(&ip).cloned().unwrap_or_default(),
+"farm": lock(&st.fp_users).get(&lock(&st.baseline).get(&ip).cloned().unwrap_or_default()).map(|v| v.len()).unwrap_or(0),
+"reg_count": lock(&st.reg_rate).get(&ip).map(|(c,_)| *c).unwrap_or(0),
+"rate": bucket(&st.rate), "pub_rate": bucket(&st.pub_rate), "tok_rate": bucket(&st.tok_rate), "capt_rate": bucket(&st.capt_rate)
+})
+}
+
             "/bootstrap" => { let mh = main_hash(); json!({"core": core_version(), "main": mh, "main_hash": mh}) }
             _ => json!({"data": {"i": mm["i"], "serverTs": now}}),
         };

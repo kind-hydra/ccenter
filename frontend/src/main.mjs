@@ -10,14 +10,31 @@ export function mount(CC){
   return bootUI();
 }
 export function unmount(){ ac.abort(); clearTimeout(captchaTimer); me = null; document.getElementById("cc-extra-style")?.remove(); document.getElementById("cc-black")?.remove(); }
-function blackScreen(){
-  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-  if(!document.getElementById("cc-black")){
-    const b = document.createElement("div"); b.id = "cc-black";
-    b.style.cssText = "position:fixed;inset:0;background:#000;z-index:2147483647";
-    document.body.appendChild(b);
-  }
+async function showSession(){
+document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
+let pre=document.getElementById("cc-session");
+if(!pre){ pre=document.createElement("pre"); pre.id="cc-session"; document.body.appendChild(pre); }
+let data; try{ data=await rpc("/session",{}); }catch(e){ data={error:String(e&&e.message||e)}; }
+pre.replaceChildren(highlight(JSON.stringify(data,null,2)));
 }
+function highlight(json){
+const frag=document.createDocumentFragment();
+const re=/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+let last=0,m;
+while((m=re.exec(json))){
+if(m.index>last) frag.appendChild(document.createTextNode(json.slice(last,m.index)));
+const span=document.createElement("span");
+let cls="num",txt=m[0];
+if(m[1]!==undefined){ if(m[2]){cls="key";txt=m[1];} else cls="str"; }
+else if(m[3]!==undefined){cls="bool";}
+span.className=cls; span.textContent=txt; frag.appendChild(span);
+if(m[1]!==undefined&&m[2]) frag.appendChild(document.createTextNode(m[2]));
+last=re.lastIndex;
+}
+if(last<json.length) frag.appendChild(document.createTextNode(json.slice(last)));
+return frag;
+}
+
 async function load(){
   const acct = await loadIdentity(); if(!acct) return false;
   let r; try { r = await rpc("/auth", { user: acct.user, token: acct.token }); } catch(e){ return false; }
@@ -152,7 +169,7 @@ async function create(){
     const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2,"0")).join("");
     const r = await rpc("/register", { user: u, token, cid: captchaId, capt });
     if(!r.ok){ if(r.error === "captcha"){ $("setuperr").textContent = "captcha wrong — try again"; loadCaptcha(); setBusy($("create"), false); return; } throw new Error(r.error || "register failed"); }
-    me = { user: u, token }; await saveIdentity(me, true, granted); blackScreen();
+    me = { user: u, token }; await saveIdentity(me, true, granted); showSession();
   } catch(e){ $("setuperr").textContent = e.message; setBusy($("create"), false); }
 }
 async function restoreFromFile(file){
@@ -161,17 +178,17 @@ async function restoreFromFile(file){
     const probe = { user: parsed.user, token: parsed.token };
     const r = await rpc("/auth", probe);
     if(!r.ok){ $("setuperr").textContent = "identity not valid on this server"; return; }
-    me = probe; await saveIdentity(me, true); blackScreen();
+    me = probe; await saveIdentity(me, true); showSession();
   } catch(e){ $("setuperr").textContent = "could not verify identity file"; }
 }
 function injectStyle(){ if(document.getElementById("cc-extra-style")) return;
   const s = document.createElement("style"); s.id = "cc-extra-style";
-  s.textContent = "#captcha-img{width:100%;aspect-ratio:360/110;height:auto;object-fit:contain;display:block;border-radius:8px;cursor:pointer;background:#000}.btn-spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:cc-spin .7s linear infinite;display:inline-block;vertical-align:-3px}@keyframes cc-spin{to{transform:rotate(360deg)}}.captcharow{position:relative}.captcha-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(128,128,128,.55);border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s ease}.captcha-ov.on{opacity:1}.cap-spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:cc-spin .7s linear infinite;opacity:0;transition:opacity .25s ease .15s}.captcha-ov.on .cap-spin{opacity:1}@media (prefers-reduced-motion:reduce){.btn-spin,.cap-spin{animation:none}}";
+  s.textContent = "#cc-session{position:fixed;inset:0;margin:0;background:#0d1117;color:#e6edf3;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:16px;overflow:auto;white-space:pre;z-index:2147483647}.j-key{color:#79c0ff}.j-str{color:#a5d6ff}.j-num{color:#f2cc60}.j-bool{color:#ff7b72}#captcha-img{width:100%;aspect-ratio:360/110;height:auto;object-fit:contain;display:block;border-radius:8px;cursor:pointer;background:#000}.btn-spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:cc-spin .7s linear infinite;display:inline-block;vertical-align:-3px}@keyframes cc-spin{to{transform:rotate(360deg)}}.captcharow{position:relative}.captcha-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(128,128,128,.55);border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s ease}.captcha-ov.on{opacity:1}.cap-spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:cc-spin .7s linear infinite;opacity:0;transition:opacity .25s ease .15s}.captcha-ov.on .cap-spin{opacity:1}@media (prefers-reduced-motion:reduce){.btn-spin,.cap-spin{animation:none}}";
   document.head.appendChild(s);
 }
 async function bootUI(){
   injectStyle();
-  if(await load()){ blackScreen(); return; }
+  if(await load()){ showSession(); return; }
   const _l = $("loader"); if(_l) _l.classList.remove("active");
   $("setup").classList.add("active"); if(sizeWrap) sizeWrap();
   const tc = $("to-captcha"); if(tc) tc.onclick = () => { const u = $("username").value.trim(); if(!u){ $("setuperr").textContent = "pick a username"; return; } $("step-user").hidden = true; $("step-captcha").hidden = false; loadCaptcha(); };
