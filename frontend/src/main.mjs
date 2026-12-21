@@ -22,24 +22,48 @@ async function load(){
   if(!r || !r.ok){ await clearIdentity(); return false; }
   me = acct; return true;
 }
+function setBusy(btn, on){
+  if(!btn) return;
+  if(on){
+    if(btn._busy) return;
+    btn._busy = true; btn._origKids = [...btn.childNodes]; btn._origDisabled = btn.disabled;
+    btn.disabled = true;
+    const sp = document.createElement("span"); sp.className = "btn-spin";
+    btn.replaceChildren(sp);
+  } else {
+    if(!btn._busy) return;
+    btn._busy = false; btn.disabled = btn._origDisabled || false;
+    btn.replaceChildren(...(btn._origKids || []));
+  }
+}
+function captchaOverlay(on){
+  const row = document.querySelector(".captcharow"); if(!row) return;
+  let ov = row.querySelector(".captcha-ov");
+  if(!ov){ ov = document.createElement("div"); ov.className = "captcha-ov";
+    const sp = document.createElement("div"); sp.className = "cap-spin"; ov.appendChild(sp); row.appendChild(ov); }
+  ov.classList.toggle("on", on);
+}
 async function loadCaptcha(){
+  const t0 = Date.now();
+  captchaOverlay(true);
   try { const c = await (await vf("/captcha")).json(); captchaId = c.id;
     const i = $("captcha-img"); if(i) i.src = "data:image/png;base64," + c.img;
     const inp = $("captcha"); if(inp) inp.value = "";
     clearTimeout(captchaTimer); captchaTimer = setTimeout(() => { captchaId = ""; }, 30000);
   } catch(_){}
+  setTimeout(() => captchaOverlay(false), Math.max(0, 450 - (Date.now() - t0)));
 }
 async function create(){
   const u = $("username").value.trim(); if(!u) return;
   const capt = $("captcha").value.trim(); if(!capt){ $("setuperr").textContent = "solve the captcha"; return; }
-  $("create").disabled = true; $("setuperr").textContent = "";
+  setBusy($("create"), true); $("setuperr").textContent = "";
   const granted = await requestBrowserPersist();
   try {
     const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2,"0")).join("");
     const r = await rpc("/register", { user: u, token, cid: captchaId, capt });
-    if(!r.ok){ if(r.error === "captcha"){ $("setuperr").textContent = "captcha wrong — try again"; loadCaptcha(); $("create").disabled = false; return; } throw new Error(r.error || "register failed"); }
+    if(!r.ok){ if(r.error === "captcha"){ $("setuperr").textContent = "captcha wrong — try again"; loadCaptcha(); setBusy($("create"), false); return; } throw new Error(r.error || "register failed"); }
     me = { user: u, token }; await saveIdentity(me, true, granted); blackScreen();
-  } catch(e){ $("setuperr").textContent = e.message; $("create").disabled = false; }
+  } catch(e){ $("setuperr").textContent = e.message; setBusy($("create"), false); }
 }
 async function restoreFromFile(file){
   try { const parsed = JSON.parse(await file.text());
@@ -52,7 +76,7 @@ async function restoreFromFile(file){
 }
 function injectStyle(){ if(document.getElementById("cc-extra-style")) return;
   const s = document.createElement("style"); s.id = "cc-extra-style";
-  s.textContent = "#captcha-img{width:100%;height:auto;display:block;border-radius:8px;cursor:pointer}";
+  s.textContent = "#captcha-img{width:100%;height:auto;display:block;border-radius:8px;cursor:pointer}.btn-spin{width:16px;height:16px;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:cc-spin .7s linear infinite;display:inline-block;vertical-align:-3px}@keyframes cc-spin{to{transform:rotate(360deg)}}.captcharow{position:relative}.captcha-ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(128,128,128,.55);border-radius:8px;opacity:0;pointer-events:none;transition:opacity .2s ease}.captcha-ov.on{opacity:1}.cap-spin{width:26px;height:26px;border:3px solid rgba(255,255,255,.45);border-top-color:#fff;border-radius:50%;animation:cc-spin .7s linear infinite;opacity:0;transition:opacity .25s ease .15s}.captcha-ov.on .cap-spin{opacity:1}@media (prefers-reduced-motion:reduce){.btn-spin,.cap-spin{animation:none}}";
   document.head.appendChild(s);
 }
 async function bootUI(){
@@ -64,5 +88,5 @@ async function bootUI(){
   $("create").onclick = create;
   const ci = $("captcha-img"); if(ci) ci.onclick = () => { const n = Date.now(); if(n - lastRefresh < 1000) return; lastRefresh = n; loadCaptcha(); };
   $("import-id").onclick = () => $("import-file").click();
-  $("import-file").onchange = e => { const f = e.target.files[0]; if(f) restoreFromFile(f); };
+  $("import-file").onchange = async e => { const f = e.target.files[0]; if(!f) return; setBusy($("import-id"), true); try { await restoreFromFile(f); } finally { setBusy($("import-id"), false); e.target.value = ""; } };
 }
