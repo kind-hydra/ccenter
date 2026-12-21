@@ -103,7 +103,7 @@ test("ui: media renders below the timestamp line", () => {
   assert.match(main, /\.msg \.media\{display:block/);
 });
 test("ui: pending is muted blue via .msg-pending (no #app .pending collision)", () => {
-  assert.match(main, /\.msg\.msg-pending\{filter:saturate\(\.5\)\}/);
+  assert.match(main, /\.msg\.msg-pending\{filter:saturate\(\.2\)\}/);
   assert.doesNotMatch(main, /classList\.add\("pending"\)/);
 });
 test("ui: file chip downloads via blob (cross-origin safe)", () => {
