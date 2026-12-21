@@ -153,3 +153,9 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 #captcha-img{width:240px;height:90px;border:1px solid #30363d;border-radius:8px;background:#000;image-rendering:pixelated}
 #captcha-refresh{background:#21262d;border:1px solid #30363d;color:#e6edf3;border-radius:8px;padding:8px 12px;cursor:pointer;font-size:18px}
 #captcha{width:100%;box-sizing:border-box;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:8px;padding:11px 12px;font-size:15px;letter-spacing:2px;text-transform:uppercase}
+
+/* setup: normal-case captcha placeholder + uniform button size/gap */
+#captcha::placeholder{text-transform:none;letter-spacing:normal}
+#step-user,#step-captcha{display:flex;flex-direction:column;gap:10px}
+#step-user input,#step-user button,#step-captcha input,#step-captcha button{width:100%;margin:0;box-sizing:border-box}
+#setup #import-id{background:#161b22;border:1px solid #30363d;color:#e6edf3;border-radius:8px;padding:11px 12px;font-size:14px;font-weight:600;cursor:pointer}
