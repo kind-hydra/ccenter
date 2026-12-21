@@ -10,7 +10,6 @@
     "hash": "node -e 'const c=require(\"crypto\"),f=require(\"fs\");const h=c.createHash(\"sha256\");for(const p of [\"backend/src/rpc.rs\",\"backend/src/chat.rs\",\"backend/src/captcha.rs\",\"frontend/src/app.mjs\",\"frontend/src/persist.mjs\",\"frontend/src/secure.mjs\",\"frontend/static/index.html\"])h.update(f.readFileSync(p));const d=h.digest(\"hex\").slice(0,16);f.writeFileSync(\"version.hash\",d+\"\\n\");f.writeFileSync(\"frontend/src/version.mjs\",\"export const APP_HASH = \\\"\"+d+\"\\\";\\n\");console.log(d)'",
     "test": "cargo test --manifest-path backend/Cargo.toml",
     "test:frontend": "node --test frontend/test/*.test.mjs",
-    "test:all": "npm test && npm run test:frontend",
-    "supervise": "bash supervise.sh"
+    "test:all": "npm test && npm run test:frontend"
   }
 }
