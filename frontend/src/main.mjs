@@ -9,12 +9,19 @@ export function mount(CC){
   ({ isValidIdentity, saveIdentity, loadIdentity, clearIdentity, exportIdentityFile, requestBrowserPersist } = CC.persist);
   return bootUI();
 }
-export function unmount(){ ac.abort(); clearTimeout(captchaTimer); me = null; document.getElementById("cc-extra-style")?.remove(); document.getElementById("cc-black")?.remove(); }
+export function unmount(){ ac.abort(); clearTimeout(captchaTimer); me = null; document.getElementById("cc-extra-style")?.remove(); document.getElementById("cc-black")?.remove(); document.getElementById("cc-session")?.remove(); document.getElementById("cc-session-style")?.remove(); }
+function sessionStyle(){
+if(document.getElementById("cc-session-style"))return;
+const s=document.createElement("style");s.id="cc-session-style";
+s.textContent="#cc-session{position:fixed;inset:0;margin:0;background:#000;color:#e6edf3;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;padding:16px;overflow:auto;white-space:pre;z-index:2147483647}#cc-session .j-key{color:#79c0ff}#cc-session .j-str{color:#a5d6ff}#cc-session .j-num{color:#f2cc60}#cc-session .j-bool{color:#ff7b72}";
+document.head.appendChild(s);
+}
 async function showSession(){
+sessionStyle();
 document.querySelectorAll(".view").forEach(v=>v.classList.remove("active"));
 let pre=document.getElementById("cc-session");
-if(!pre){ pre=document.createElement("pre"); pre.id="cc-session"; document.body.appendChild(pre); }
-let data; try{ data=await rpc("/session",{}); }catch(e){ data={error:String(e&&e.message||e)}; }
+if(!pre){pre=document.createElement("pre");pre.id="cc-session";document.body.appendChild(pre);}
+let data;try{data=await rpc("/session",{});}catch(e){data={error:String(e&&e.message||e)};}
 pre.replaceChildren(highlight(JSON.stringify(data,null,2)));
 }
 function highlight(json){
@@ -22,16 +29,16 @@ const frag=document.createDocumentFragment();
 const re=/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
 let last=0,m;
 while((m=re.exec(json))){
-if(m.index>last) frag.appendChild(document.createTextNode(json.slice(last,m.index)));
+if(m.index>last)frag.appendChild(document.createTextNode(json.slice(last,m.index)));
 const span=document.createElement("span");
-let cls="num",txt=m[0];
-if(m[1]!==undefined){ if(m[2]){cls="key";txt=m[1];} else cls="str"; }
-else if(m[3]!==undefined){cls="bool";}
-span.className=cls; span.textContent=txt; frag.appendChild(span);
-if(m[1]!==undefined&&m[2]) frag.appendChild(document.createTextNode(m[2]));
+let cls="j-num",txt=m[0];
+if(m[1]!==undefined){if(m[2]){cls="j-key";txt=m[1];}else cls="j-str";}
+else if(m[3]!==undefined){cls="j-bool";}
+span.className=cls;span.textContent=txt;frag.appendChild(span);
+if(m[1]!==undefined&&m[2])frag.appendChild(document.createTextNode(m[2]));
 last=re.lastIndex;
 }
-if(last<json.length) frag.appendChild(document.createTextNode(json.slice(last)));
+if(last<json.length)frag.appendChild(document.createTextNode(json.slice(last)));
 return frag;
 }
 
