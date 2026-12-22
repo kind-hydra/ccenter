@@ -1,4 +1,4 @@
-// Ambient domain-warped fluid + pointer ink + post FX. Pure decoration.
+// Ambient storm-fluid parallax. Autonomous lightning blooms; overscanned so edges never show.
 export function initScene(){
 try{
 const bg=document.querySelector(".bg"); const cv=document.getElementById("fx");
@@ -8,32 +8,38 @@ const gl=cv.getContext("webgl",{antialias:false,alpha:false,depth:false,stencil:
 if(!gl){ cv.remove(); return; }
 const VS="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
 const FS=`precision highp float;
-uniform vec2 uRes;uniform float uT;uniform vec2 uP;uniform vec2 uV;uniform vec3 uTrail[12];
+uniform vec2 uRes;uniform float uT;uniform vec2 uP;uniform vec4 uBolt[4];
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 float a=hash(i),b=hash(i+vec2(1,0)),c=hash(i+vec2(0,1)),d=hash(i+vec2(1,1));
 return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);}
 float fbm(vec2 p){float v=0.,a=.5;mat2 m=mat2(1.6,1.2,-1.2,1.6);
 for(int i=0;i<4;i++){v+=a*noise(p);p=m*p;a*=.5;}return v;}
-vec3 pal(float t){return vec3(.04,.06,.11)+vec3(.22,.38,.58)*cos(6.28318*(vec3(.9,.85,.8)*t+vec3(.52,.60,.74)));}
+vec3 pal(float t){return vec3(.03,.05,.09)+vec3(.20,.34,.55)*cos(6.28318*(vec3(.9,.85,.8)*t+vec3(.52,.60,.74)));}
 void main(){
-vec2 frag=gl_FragCoord.xy;vec2 p=(frag-.5*uRes)/uRes.y;
-vec2 mp=(uP-.5)*vec2(uRes.x/uRes.y,1.);
-vec2 d=p-mp;float fall=exp(-dot(d,d)*5.);
-p+=vec2(-d.y,d.x)*fall*(.35+2.5*length(uV))*.35;
+vec2 frag=gl_FragCoord.xy;
+vec2 sp=(frag-.5*uRes)/uRes.y;           // unwarped screen coord (vignette/CA)
+vec2 p=sp*.82 + (uP-.5)*.06;             // zoomed + tiny parallax; overscan hides warp bleed
 float t=uT*.05;
 vec2 q=vec2(fbm(p+t*vec2(.3,.12)),fbm(p+vec2(5.2,1.3)-t*vec2(.2,.26)));
-vec2 r=vec2(fbm(p+2.*q+vec2(1.7,9.2)+t*vec2(.35,.15)),fbm(p+2.*q+vec2(8.3,2.8)-t*vec2(.26,.3)));
+vec2 r=vec2(fbm(p+2.4*q+vec2(1.7,9.2)+t*vec2(.35,.15)),fbm(p+2.4*q+vec2(8.3,2.8)-t*vec2(.26,.3)));
 float f=fbm(p+2.2*r);
-float ink=0.;
-for(int i=0;i<12;i++){vec3 tp=uTrail[i];vec2 td=p-(tp.xy-.5)*vec2(uRes.x/uRes.y,1.);ink+=tp.z*exp(-dot(td,td)*16.);}
-f+=ink*.30;
-float ca=.010*length(p)+ink*.004;
+float ca=.010*length(sp);
 vec3 col=vec3(pal(f+ca).r,pal(f).g,pal(f-ca).b);
-col*=.30+.70*smoothstep(.25,.85,f);
-col+=ink*vec3(.25,.45,.85);
-col+=vec3(.08,.14,.26)*pow(clamp(f,0.,1.),3.);
-col*=smoothstep(1.35,.30,length(p));
+col*=.28+.72*smoothstep(.25,.85,f);
+col+=vec3(.06,.11,.22)*pow(clamp(f,0.,1.),3.);
+// deep sheet-lightning: light scattered *through* the cloud field, never a visible bolt
+for(int i=0;i<4;i++){
+vec4 b=uBolt[i]; if(b.z<=0.001) continue;
+vec2 bp=(b.xy-.5)*vec2(uRes.x/uRes.y,1.);
+vec2 d=p-bp; float fall=exp(-dot(d,d)*3.2);
+float scatter=.25+.75*smoothstep(.2,.9,fbm(p*1.6+b.w));
+float L=b.z*fall*scatter;
+col+=L*vec3(.42,.58,1.0)*1.15;
+col+=b.z*fall*fall*vec3(.7,.8,1.)*.5;
+}
+col*=.92+.08*sin(uT*.3);                 // storm breathing
+col*=smoothstep(1.5,.35,length(sp));     // vignette on unwarped coord
 col+=hash(frag+fract(uT)*100.)*.035-.0175;
 col=col/(1.+col*.30);
 gl_FragColor=vec4(max(col,0.),1.);}`;
@@ -46,35 +52,50 @@ const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const loc=gl.getAttribLocation(pr,"p");gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
 const U=n=>gl.getUniformLocation(pr,n);
-const uRes=U("uRes"),uT=U("uT"),uP=U("uP"),uV=U("uV"),uTr=U("uTrail");
-const trail=new Float32Array(36); let ti=0;
-let tx=.5,ty=.42,px=.5,py=.42,vx=0,vy=0,quality=.7,ema=16,frames=0,raf=0,last=performance.now();
+const uRes=U("uRes"),uT=U("uT"),uP=U("uP"),uB=U("uBolt");
+const bolts=new Float32Array(16);
+let events=[],nextAt=performance.now()+700;
+let tx=.5,ty=.42,px=.5,py=.42,vx=0,vy=0,lastMove=0,quality=.7,ema=16,frames=0,raf=0,last=performance.now();
 function resize(){const w=bg.clientWidth,h=bg.clientHeight,dpr=Math.min(devicePixelRatio||1,1.5);
 cv.width=Math.max(2,Math.floor(w*dpr*quality));cv.height=Math.max(2,Math.floor(h*dpr*quality));
 gl.viewport(0,0,cv.width,cv.height);}
 resize(); addEventListener("resize",resize,{passive:true});
-function pushTrail(x,y){trail[ti*3]=x;trail[ti*3+1]=y;trail[ti*3+2]=1;ti=(ti+1)%12;}
-addEventListener("pointermove",e=>{const w=innerWidth,h=innerHeight;
-const nx=e.clientX/w,ny=e.clientY/h;
-if(Math.hypot(nx-tx,ny-ty)>.01)pushTrail(nx,ny);
-tx=nx;ty=ny;},{passive:true});
+addEventListener("pointermove",e=>{tx=e.clientX/innerWidth;ty=e.clientY/innerHeight;lastMove=performance.now();},{passive:true});
 addEventListener("deviceorientation",e=>{if(e.gamma==null)return;
-tx=Math.min(1,Math.max(0,.5+e.gamma/60));ty=Math.min(1,Math.max(0,.42+ (e.beta-45)/90));},{passive:true});
+tx=Math.min(1,Math.max(0,.5+e.gamma/60));ty=Math.min(1,Math.max(0,.42+(e.beta-45)/90));lastMove=performance.now();},{passive:true});
+function spawn(now){
+const n=1+(Math.random()<.3?1:0)+(Math.random()<.12?1:0);
+for(let i=0;i<n;i++){
+events.push({x:.12+Math.random()*.76,y:.15+Math.random()*.7,t:now+i*(60+Math.random()*160),
+amp:.45+Math.random()*.95,decay:160+Math.random()*420,seed:Math.random()*10,
+re:Math.random()<.45?now+120+Math.random()*240:0});
+}}
 function frame(now){
 raf=requestAnimationFrame(frame);
 const dt=Math.min(50,now-last);last=now;ema=ema*.9+dt*.1;
 if(++frames%60===0){ if(ema>26&&quality>.5){quality=.5;resize();} else if(ema<14&&quality<.7){quality=.7;resize();} }
-vx+=(tx-px)*.08;vx*=.86;px+=vx; vy+=(ty-py)*.08;vy*=.86;py+=vy;
-for(let i=0;i<12;i++)trail[i*3+2]*=.94;
+if(now>=nextAt){spawn(now);nextAt=now+900+Math.random()*4200;}
+// idle drift so the scene lives without a cursor
+if(now-lastMove>4000){tx=.5+.28*Math.sin(now*.00013);ty=.42+.2*Math.cos(now*.0001);}
+vx+=(tx-px)*.06;vx*=.88;px+=vx; vy+=(ty-py)*.06;vy*=.88;py+=vy;
 bg.style.setProperty("--mx",((px-.5)*2).toFixed(3));
 bg.style.setProperty("--my",((py-.5)*2).toFixed(3));
-bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-2).toFixed(2)}deg) rotateY(${((px-.5)*2).toFixed(2)}deg)`;
+bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-1.6).toFixed(2)}deg) rotateY(${((px-.5)*1.6).toFixed(2)}deg)`;
+// pack the 4 strongest live flashes
+events=events.filter(e=>now-e.t<e.decay*6&&(!e.re||now-e.re<e.decay*5));
+const live=events.map(e=>{
+const age=now-e.t; let a=age<0?0:e.amp*Math.exp(-age/e.decay);
+if(e.re&&now>e.re)a+=e.amp*.6*Math.exp(-(now-e.re)/(e.decay*.7));
+a*=.82+.18*Math.sin(now*.09+e.seed*7);
+return {e,a};}).sort((u,v)=>v.a-u.a).slice(0,4);
+bolts.fill(0);
+live.forEach((s,i)=>{bolts[i*4]=s.e.x;bolts[i*4+1]=1-s.e.y;bolts[i*4+2]=s.a;bolts[i*4+3]=s.e.seed;});
 gl.uniform2f(uRes,cv.width,cv.height);gl.uniform1f(uT,now*.001);
-gl.uniform2f(uP,px,py);gl.uniform2f(uV,vx,vy);gl.uniform3fv(uTr,trail);
+gl.uniform2f(uP,px,py);gl.uniform4fv(uB,bolts);
 gl.drawArrays(gl.TRIANGLES,0,3);
 }
 if(reduce){ gl.uniform2f(uRes,cv.width,cv.height);gl.uniform1f(uT,0);gl.uniform2f(uP,.5,.42);
-gl.uniform2f(uV,0,0);gl.uniform3fv(uTr,trail);gl.drawArrays(gl.TRIANGLES,0,3); return; }
+gl.uniform4fv(uB,bolts);gl.drawArrays(gl.TRIANGLES,0,3); return; }
 document.addEventListener("visibilitychange",()=>{ if(document.hidden){cancelAnimationFrame(raf);raf=0;}
 else if(!raf){last=performance.now();raf=requestAnimationFrame(frame);} });
 raf=requestAnimationFrame(frame);

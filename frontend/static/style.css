@@ -81,3 +81,24 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 .pt{box-shadow:0 0 10px -2px var(--accent)}
 @media (prefers-color-scheme: light){#fx{filter:invert(1) hue-rotate(180deg) saturate(.7) contrast(1.02)}}
 @media (prefers-reduced-motion: reduce){#fx{display:none}}
+
+/* storm-scene rev2 */
+.bg{inset:-8%}
+#fx{position:absolute;inset:0;width:100%;height:100%}
+@keyframes drift{0%{transform:translate(0,0) rotate(0deg)}33%{transform:translate(26px,-34px) rotate(9deg)}66%{transform:translate(-18px,22px) rotate(-7deg)}100%{transform:translate(34px,-40px) rotate(16deg)}}
+@keyframes flicker{0%,100%{opacity:var(--o)}20%{opacity:calc(var(--o)*.55)}45%{opacity:calc(var(--o)*1.15)}62%{opacity:calc(var(--o)*.4)}80%{opacity:calc(var(--o)*.9)}}
+@keyframes breathe{0%,100%{scale:1}50%{scale:1.07}}
+@keyframes bob{0%,100%{translate:calc(var(--mx,0)*var(--d)*1px) calc(var(--my,0)*var(--d)*1px)}50%{translate:calc(var(--mx,0)*var(--d)*1px) calc(var(--my,0)*var(--d)*1px - 16px)}}
+@keyframes sway{0%,100%{rotate:-3deg}50%{rotate:3deg}}
+.geo{animation:drift var(--dur,16s) ease-in-out infinite alternate,flicker var(--fl,7s) ease-in-out infinite}
+.ring{animation:drift var(--dur,16s) ease-in-out infinite alternate,flicker var(--fl,7s) ease-in-out infinite,breathe calc(var(--dur,16s)*.7) ease-in-out infinite}
+.pt{animation:drift calc(var(--dur,16s)*.8) ease-in-out infinite alternate,flicker calc(var(--fl,7s)*.7) ease-in-out infinite,bob 6s ease-in-out infinite}
+.line{animation:drift var(--dur,16s) ease-in-out infinite alternate,flicker var(--fl,7s) ease-in-out infinite,sway 9s ease-in-out infinite}
+@media (prefers-reduced-motion: reduce){.geo,.ring,.pt,.line{animation:none}}
+
+/* scene fade-in */
+#fx{opacity:.95;animation:fx-in .7s ease}
+.bg{animation:bg-in .8s ease}
+@keyframes fx-in{from{opacity:0}to{opacity:.95}}
+@keyframes bg-in{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion: reduce){#fx,.bg{animation:none}}
