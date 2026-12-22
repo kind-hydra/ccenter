@@ -87,4 +87,23 @@ sess = newSession();
     setInterval(async () => { try { await applyBootstrap(await rpc("/bootstrap", {})); } catch (e) { console.warn("bootstrap poll failed:", e); } }, 15000); try { await applyBootstrap(b); } catch (e) { console.warn("initial main load failed:", e); stage("Updating", "Waiting for main.js…"); } sizeWrap();
   } catch (e) { if (e.message !== "core outdated") { stage("Failed", e.message); $("stage-detail").classList.add("err"); } }
 }
+function initParallax(){
+const bg=document.querySelector(".bg"); if(!bg) return;
+const scene=bg.querySelector(".scene")||bg;
+if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+let tx=0,ty=0,cx=0,cy=0,px=50,py=42,cpx=50,cpy=42,last=0,raf=0,running=true;
+const clamp=v=>Math.max(-1,Math.min(1,v));
+addEventListener("pointermove",e=>{tx=clamp((e.clientX/innerWidth)*2-1);ty=clamp((e.clientY/innerHeight)*2-1);px=(e.clientX/innerWidth)*100;py=(e.clientY/innerHeight)*100;last=performance.now();},{passive:true});
+addEventListener("deviceorientation",e=>{if(e.gamma==null||e.beta==null)return;tx=clamp(e.gamma/30);ty=clamp((e.beta-45)/30);last=performance.now();},{passive:true});
+document.addEventListener("visibilitychange",()=>{running=!document.hidden;if(running&&!raf)raf=requestAnimationFrame(loop);});
+function loop(t){raf=0;if(!running)return;
+if(t-last>2500){const s=t/1000;tx=Math.sin(s*0.21)*0.5+Math.sin(s*0.07)*0.2;ty=Math.cos(s*0.17)*0.4;}
+cx+=(tx-cx)*0.08;cy+=(ty-cy)*0.08;cpx+=(px-cpx)*0.12;cpy+=(py-cpy)*0.12;
+bg.style.setProperty("--mx",cx.toFixed(4));bg.style.setProperty("--my",cy.toFixed(4));
+bg.style.setProperty("--px",cpx.toFixed(2)+"%");bg.style.setProperty("--py",cpy.toFixed(2)+"%");
+scene.style.setProperty("--rx",(-cy*3).toFixed(3)+"deg");scene.style.setProperty("--ry",(cx*3).toFixed(3)+"deg");
+raf=requestAnimationFrame(loop);}
+raf=requestAnimationFrame(loop);
+}
+try{initParallax();}catch(_){}
 boot();
