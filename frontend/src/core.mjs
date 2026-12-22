@@ -3,6 +3,7 @@ import { solvePow } from "./guard.mjs";
 import { STABLE_URL } from "./config.mjs";
 import * as persist from "./persist.mjs";
 import { CORE_VERSION } from "./coreversion.mjs";
+import { initScene } from "./scene.mjs";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tunnel = STABLE_URL;
@@ -88,3 +89,4 @@ sess = newSession();
   } catch (e) { if (e.message !== "core outdated") { stage("Failed", e.message); $("stage-detail").classList.add("err"); } }
 }
 boot();
+initScene();

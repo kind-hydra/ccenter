@@ -73,3 +73,11 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 #step-user:not([hidden]),#step-captcha:not([hidden]){display:flex;flex-direction:column;gap:10px}
 #step-user input,#step-user button,#step-captcha input,#step-captcha button{width:100%;margin:0;box-sizing:border-box;flex:0 0 auto}
 #setup #import-id{background:#161b22;border:1px solid #30363d;color:#e6edf3;border-radius:8px;padding:11px 12px;font-size:14px;font-weight:600;cursor:pointer}
+
+#fx{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:.95;filter:saturate(1.15) contrast(1.04)}
+.bg::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 40%, transparent 45%, rgba(0,0,0,.5) 100%),radial-gradient(60% 40% at 50% 0%, rgba(37,99,235,.10), transparent 70%)}
+.ring{box-shadow:0 0 26px -8px var(--accent), inset 0 0 26px -14px var(--accent)}
+.line{box-shadow:0 0 14px -4px var(--accent)}
+.pt{box-shadow:0 0 10px -2px var(--accent)}
+@media (prefers-color-scheme: light){#fx{filter:invert(1) hue-rotate(180deg) saturate(.7) contrast(1.02)}}
+@media (prefers-reduced-motion: reduce){#fx{display:none}}
