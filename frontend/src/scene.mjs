@@ -36,9 +36,9 @@ vec2 d=p-bp; float fall=exp(-dot(d,d)*3.2);
 float scatter=.25+.75*smoothstep(.2,.9,fbm(p*1.6+b.w));
 float L=b.z*fall*scatter;
 float core=exp(-dot(d,d)*22.);
-col+=L*vec3(.42,.58,1.0)*1.15;
-col+=b.z*fall*fall*vec3(.7,.8,1.)*.8;
-col+=b.z*core*vec3(1.4,1.5,1.6)*2.2;
+col+=L*vec3(.42,.58,1.0)*1.0;
+col+=b.z*fall*fall*vec3(.7,.8,1.)*.65;
+col+=b.z*core*vec3(1.4,1.5,1.6)*1.9;
 }
 col*=.92+.08*sin(uT*.3);                 // storm breathing
 col*=smoothstep(1.5,.35,length(sp));     // vignette on unwarped coord
@@ -70,10 +70,10 @@ const n=1+(Math.random()<.12?1:0);
 for(let i=0;i<n;i++){
 const fl=[]; let ft=20+Math.random()*50; const total=520+Math.random()*520;
 while(ft<total){ const dur=18+Math.random()*90; const r=Math.random();
-const g=r<.22?.03+Math.random()*.08:r<.5?.25+Math.random()*.35:r<.78?.9+Math.random()*.25:1.3+Math.random()*.7;
+const g=r<.15?.3+Math.random()*.15:r<.45?.55+Math.random()*.2:r<.8?.95+Math.random()*.1:1.1+Math.random()*.25;
 fl.push({s:ft,e:ft+dur,g}); ft+=dur; }
 events.push({x:.12+Math.random()*.76,y:.15+Math.random()*.7,t:now+i*(240+Math.random()*420),
-amp:.6+Math.random()*1.0,decay:380+Math.random()*420,seed:Math.random()*10,fl,
+amp:.45+Math.random()*.7,decay:380+Math.random()*420,seed:Math.random()*10,fl,
 re:Math.random()<.4?now+260+Math.random()*420:0});
 }}
 function frame(now){
