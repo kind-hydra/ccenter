@@ -78,3 +78,6 @@ users.zst
 strip-src.txt
 ui-dump.txt
 captcha.off
+
+# GitHub Pages custom 404 (allowlisted)
+!404.html
