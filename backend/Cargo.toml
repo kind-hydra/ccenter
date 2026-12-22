@@ -4,6 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+sha3 = "0.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
 ab_glyph = "0.2.33"
 anyhow = "1"
 base64 = "0.23"

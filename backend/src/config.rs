@@ -11,7 +11,7 @@ impl Config {
     pub fn origin(&self) -> String { format!("https://{}.github.io", self.owner) }
 }
 pub fn state_dir() -> PathBuf {
-    std::env::var_os("CCENTER_STATE_DIR").filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+    std::env::var_os("CCENTER_STATE_DIR").filter(|s| !s.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("data"))
 }
 pub fn state_path(name: &str) -> PathBuf {
     state_dir().join(name)

@@ -22,7 +22,7 @@ fn extract_url(s: &str) -> Option<String> {
 }
 pub fn run(port: u16, shared: Arc<Mutex<Option<u32>>>) {
     let backend = std::env::var("TUNNEL").unwrap_or_else(|_| "se".into());
-    let tunnel_log = config::state_path("tunnel.log");
+    let tunnel_log = std::path::PathBuf::from("logs/tunnel.log"); let _ = std::fs::create_dir_all("logs");
     { let lp = tunnel_log.clone();
       std::thread::spawn(move || { let mut pos = std::fs::metadata(&lp).map(|m| m.len()).unwrap_or(0); loop {
           if crate::STOP.load(SeqCst) { break; }
@@ -48,7 +48,7 @@ pub fn run(port: u16, shared: Arc<Mutex<Option<u32>>>) {
                 "-R", &format!("{}:80:localhost:{}", std::env::var("SERVEO_NAME").unwrap_or_else(|_| "ccenter".into()),
                     std::env::var("CCENTER_TUNNEL_TARGET").ok().and_then(|x| x.parse::<u16>().ok()).unwrap_or(port)),
                 "-o", "StrictHostKeyChecking=yes",
-                "-o", &format!("UserKnownHostsFile={}/serveo_known_hosts", std::env::current_dir().unwrap().display()),
+                "-o", &format!("UserKnownHostsFile={}/keys/serveo_known_hosts", std::env::current_dir().unwrap().display()),
                 "-o", "ServerAliveInterval=15", "-o", "ExitOnForwardFailure=yes", "serveo.net"]); c
         };
         cmd.process_group(0).stdin(Stdio::null()).stdout(Stdio::from(logf.try_clone().unwrap())).stderr(Stdio::from(logf));

@@ -1,4 +1,4 @@
-use crate::{captcha::Captcha, chat::Chat, config, crypto};
+use crate::{captcha::Captcha, users::Users, config, crypto};
 use anyhow::Result;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
@@ -20,15 +20,15 @@ pub struct State {
     seen: Mutex<HashMap<String, i64>>, pow: Mutex<HashMap<String, (i64, u32)>>, tokens: Mutex<HashMap<String, i64>>,
     rate: Mutex<HashMap<String, (f64, i64)>>, pub_rate: Mutex<HashMap<String, (f64, i64)>>,
     tok_rate: Mutex<HashMap<String, (f64, i64)>>, capt_rate: Mutex<HashMap<String, (f64, i64)>>,
-    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, attest_nonces: Mutex<HashMap<String, i64>>, baseline: Mutex<HashMap<String, String>>, fp_users: Mutex<HashMap<String, Vec<String>>>, captcha: Arc<Captcha>, chat: Arc<Chat>,
+    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, attest_nonces: Mutex<HashMap<String, i64>>, baseline: Mutex<HashMap<String, String>>, fp_users: Mutex<HashMap<String, Vec<String>>>, captcha: Arc<Captcha>, users: Arc<Users>,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64 }
-fn make_state(origin: String, sk: box_::SecretKey, trust_cf: bool, chat: Arc<Chat>, captcha: Arc<Captcha>, app_hash: String) -> Arc<State> {
+fn make_state(origin: String, sk: box_::SecretKey, trust_cf: bool, users: Arc<Users>, captcha: Arc<Captcha>, app_hash: String) -> Arc<State> {
     Arc::new(State { sk, origin, trust_cf, app_hash, core_hash: Mutex::new(core_version()),
         seen: Mutex::new(HashMap::new()), pow: Mutex::new(HashMap::new()), tokens: Mutex::new(HashMap::new()),
         rate: Mutex::new(HashMap::new()), pub_rate: Mutex::new(HashMap::new()), tok_rate: Mutex::new(HashMap::new()),
-        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), pow_ok: Mutex::new(HashMap::new()), attested: Mutex::new(HashMap::new()), attest_nonces: Mutex::new(HashMap::new()), baseline: Mutex::new(HashMap::new()), fp_users: Mutex::new(HashMap::new()), captcha, chat })
+        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), pow_ok: Mutex::new(HashMap::new()), attested: Mutex::new(HashMap::new()), attest_nonces: Mutex::new(HashMap::new()), baseline: Mutex::new(HashMap::new()), fp_users: Mutex::new(HashMap::new()), captcha, users })
 }
 fn hdr_safe(k: &[u8], v: &[u8]) -> Header {
     let clean: Vec<u8> = v.iter().copied().filter(|b| *b >= 0x20 && *b != 0x7f).collect();
@@ -214,11 +214,11 @@ if m == Method::Get && path == "/captcha" {
                 if !allowed { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
                 match st.captcha.verify_reason(cid, capt) {
                     Err(_) => json!({"ok": false, "error": "captcha"}),
-                    Ok(()) => match st.chat.register(u, ut) {
+                    Ok(()) => match st.users.register(u, ut) {
                         Ok(()) => { lock(&st.reg_rate).entry(ip.clone()).or_insert((0, now)).0 += 1; json!({"ok": true}) }
                         Err(e) => json!({"ok": false, "error": e}) } }
             }
-            "/auth" => json!({"ok": st.chat.verify(mm["user"].as_str().unwrap_or(""), mm["token"].as_str().unwrap_or(""))}),
+            "/auth" => json!({"ok": st.users.verify(mm["user"].as_str().unwrap_or(""), mm["token"].as_str().unwrap_or(""))}),
 "/session" => {
 let bucket = |m: &Mutex<HashMap<String,(f64,i64)>>| lock(m).get(&ip).map(|(tk,ts)| json!({"tokens": tk, "ts": ts})).unwrap_or(Value::Null);
 json!({
@@ -245,7 +245,7 @@ json!({
 }
 pub fn serve(listener: std::net::TcpListener, origin: String, sk: box_::SecretKey, app_hash: String) -> Result<()> {
     let trust_cf = std::env::var("TUNNEL").map(|v| v == "cf").unwrap_or(false);
-    let st = make_state(origin, sk, trust_cf, Arc::new(Chat::new()), Arc::new(Captcha::new()), app_hash);
+    let st = make_state(origin, sk, trust_cf, Arc::new(Users::new()), Arc::new(Captcha::new()), app_hash);
     serve_with_state(listener, st)
 }
 pub(crate) fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>) -> Result<()> {
@@ -271,11 +271,11 @@ pub(crate) fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>) 
 #[cfg(test)]
 mod tests {
     use super::*; use std::io::Write; use std::net::{TcpListener, TcpStream};
-    fn tmpchat(tag: &str) -> Arc<Chat> {
+    fn tmpusers(tag: &str) -> Arc<Users> {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let p = std::env::temp_dir().join(format!("cc-min-{tag}-{}-{}", std::process::id(), SEQ.fetch_add(1, SeqCst)));
-        let _ = std::fs::remove_dir_all(&p); std::fs::create_dir_all(&p).unwrap(); Arc::new(Chat::with_dir(p, false)) }
-    fn mkst(app: &str) -> Arc<State> { crypto::init(); make_state("https://x.github.io".into(), box_::gen_keypair().1, false, tmpchat(app), Arc::new(Captcha::new()), app.into()) }
+        let _ = std::fs::remove_dir_all(&p); std::fs::create_dir_all(&p).unwrap(); Arc::new(Users::with_dir(p, false)) }
+    fn mkst(app: &str) -> Arc<State> { crypto::init(); make_state("https://x.github.io".into(), box_::gen_keypair().1, false, tmpusers(app), Arc::new(Captcha::new()), app.into()) }
     #[test] fn version_ok_app_and_core() { let st = mkst("aaaaaaaaaaaaaaaa"); *lock(&st.core_hash) = "cccccccccccccccc".into();
         assert!(version_ok(&st, "aaaaaaaaaaaaaaaa")); assert!(version_ok(&st, "cccccccccccccccc")); assert!(!version_ok(&st, "bbbbbbbbbbbbbbbb")); assert!(!version_ok(&st, "")); }
     #[test] fn bucket_burst_refill_evict() { let m = Mutex::new(HashMap::new());
@@ -329,7 +329,7 @@ mod tests {
         let ct = box_::seal(reg.to_string().as_bytes(), &n2, &pk, &csk2);
         let rb = json!({"e":B64.encode(cpk.as_ref()),"n":B64.encode(n2.as_ref()),"c":B64.encode(ct),"tok":tok}).to_string();
         assert_eq!(raw(&addr, "POST", "/register", &[], &rb).0, 200);
-        assert!(st.chat.verify("alice", &utok));
+        assert!(st.users.verify("alice", &utok));
         let (csk3, _, bb) = seal(&pk, "/bootstrap", "deadbeefdeadbeef", &tok, now_ms());
         let (s, _, b) = raw(&addr, "POST", "/bootstrap", &[], &bb); assert_eq!(s, 200);
         let r: Value = serde_json::from_str(&b).unwrap(); let rn = box_::Nonce::from_slice(&B64.decode(r["n"].as_str().unwrap()).unwrap()).unwrap();

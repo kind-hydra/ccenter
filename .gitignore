@@ -68,3 +68,13 @@ state/
 *.tar.zst
 inspect.txt
 rpc-now.txt
+users.db
+users.db-wal
+users.db-shm
+data/
+logs/
+users.db*
+users.zst
+strip-src.txt
+ui-dump.txt
+captcha.off

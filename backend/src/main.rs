@@ -1,4 +1,4 @@
-mod config; mod crypto; mod chat; mod captcha; mod rpc; mod tunnel;
+mod config; mod crypto; mod users; mod captcha; mod rpc; mod tunnel;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use config::Config;
