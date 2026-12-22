@@ -8,6 +8,7 @@ const LOW=matchMedia("(pointer: coarse)").matches||navigator.maxTouchPoints>0
 ||!!(navigator.connection&&navigator.connection.saveData);
 const DPRCAP=LOW?1:1.5, QMIN=.3, QMAX=1;
 let quality=LOW?.5:.7, fpsCap=0, bloomGain=1, flowSpeed=1, paused=false, drawMs=0, renderFps=0;
+let gpuMs=null,pendQ=null,timerExt=null;
 const OCT=LOW?3:4;
 // persist learned settings + tweaks
 const CK="cc_scene";
@@ -83,7 +84,7 @@ gl.useProgram(pr);
 const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const loc=gl.getAttribLocation(pr,"p");gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-const U=n=>gl.getUniformLocation(pr,n);uRes=U("uRes");uT=U("uT");uP=U("uP");uB=U("uBolt");resize();}
+const U=n=>gl.getUniformLocation(pr,n);uRes=U("uRes");uT=U("uT");uP=U("uP");uB=U("uBolt");timerExt=gl.getExtension("EXT_disjoint_timer_query");resize();}
 build();
 const T0=performance.now();
 const bolts=new Float32Array(16), scaled=new Float32Array(16);
@@ -93,7 +94,9 @@ function draw(now){
 for(let i=0;i<16;i++)scaled[i]=bolts[i]*(i%4===2?bloomGain:1);
 gl.uniform2f(uRes,cv.width,cv.height);gl.uniform1f(uT,(now-T0)*.001*flowSpeed);
 gl.uniform2f(uP,px,py);gl.uniform4fv(uB,scaled);
-const t0=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);drawMs=performance.now()-t0;}
+if(timerExt&&!pendQ){pendQ=timerExt.createQueryEXT();timerExt.beginQueryEXT(timerExt.TIME_ELAPSED_EXT,pendQ);}
+const t0=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);drawMs=performance.now()-t0;
+if(timerExt&&pendQ)timerExt.endQueryEXT(timerExt.TIME_ELAPSED_EXT);}
 if(reduce){draw(T0);return;}
 addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(resize,150);},{passive:true});
 addEventListener("pointermove",e=>{tx=e.clientX/innerWidth;ty=e.clientY/innerHeight;lastMove=performance.now();},{passive:true});
@@ -147,11 +150,14 @@ bolts.fill(0);
 live.forEach((s,i)=>{bolts[i*4]=s.e.x;bolts[i*4+1]=1-s.e.y;bolts[i*4+2]=s.a;bolts[i*4+3]=s.e.seed;});
 frames++;
 if(!paused)draw(now);
+if(timerExt&&pendQ){const av=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RESULT_AVAILABLE_EXT);const dis=gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+if(av&&!dis)gpuMs=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RESULT_EXT)/1e6;
+if(av||dis){timerExt.deleteQueryEXT(pendQ);pendQ=null;}}
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden){saveCfg();if(raf){cancelAnimationFrame(raf);raf=0;}}
 else if(!raf){lastRender=performance.now();raf=requestAnimationFrame(frame);}});
 window.__ccScene={
-get fps(){return renderFps},get drawMs(){return drawMs},get quality(){return quality},
+get fps(){return renderFps},get drawMs(){return drawMs},get gpuMs(){return gpuMs},get quality(){return quality},
 get tier(){return LOW?"low":"high"},get bloom(){return bloomGain},get flow(){return flowSpeed},
 get fpsCap(){return fpsCap},get paused(){return paused},
 set quality(v){quality=Math.min(QMAX,Math.max(QMIN,v));resize();queueSave();},
