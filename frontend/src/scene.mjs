@@ -56,7 +56,7 @@ const loc=gl.getAttribLocation(pr,"p");gl.enableVertexAttribArray(loc);gl.vertex
 const U=n=>gl.getUniformLocation(pr,n);
 const uRes=U("uRes"),uT=U("uT"),uP=U("uP"),uB=U("uBolt");
 const bolts=new Float32Array(16);
-let events=[],nextAt=performance.now()+700;
+let events=[],nextAt=performance.now()+1800;
 let tx=.5,ty=.42,px=.5,py=.42,vx=0,vy=0,lastMove=0,quality=.7,ema=16,frames=0,raf=0,last=performance.now();
 function resize(){const w=bg.clientWidth,h=bg.clientHeight,dpr=Math.min(devicePixelRatio||1,1.5);
 cv.width=Math.max(2,Math.floor(w*dpr*quality));cv.height=Math.max(2,Math.floor(h*dpr*quality));
@@ -66,17 +66,21 @@ addEventListener("pointermove",e=>{tx=e.clientX/innerWidth;ty=e.clientY/innerHei
 addEventListener("deviceorientation",e=>{if(e.gamma==null)return;
 tx=Math.min(1,Math.max(0,.5+e.gamma/60));ty=Math.min(1,Math.max(0,.42+(e.beta-45)/90));lastMove=performance.now();},{passive:true});
 function spawn(now){
-const n=1+(Math.random()<.3?1:0)+(Math.random()<.12?1:0);
+const n=1+(Math.random()<.12?1:0);
 for(let i=0;i<n;i++){
-events.push({x:.12+Math.random()*.76,y:.15+Math.random()*.7,t:now+i*(60+Math.random()*160),
-amp:.6+Math.random()*1.0,decay:90+Math.random()*170,seed:Math.random()*10,
-re:Math.random()<.45?now+120+Math.random()*240:0});
+const fl=[]; let ft=20+Math.random()*50; const total=520+Math.random()*520;
+while(ft<total){ const dur=18+Math.random()*90; const r=Math.random();
+const g=r<.22?.03+Math.random()*.08:r<.5?.25+Math.random()*.35:r<.78?.9+Math.random()*.25:1.3+Math.random()*.7;
+fl.push({s:ft,e:ft+dur,g}); ft+=dur; }
+events.push({x:.12+Math.random()*.76,y:.15+Math.random()*.7,t:now+i*(240+Math.random()*420),
+amp:.6+Math.random()*1.0,decay:380+Math.random()*420,seed:Math.random()*10,fl,
+re:Math.random()<.4?now+260+Math.random()*420:0});
 }}
 function frame(now){
 raf=requestAnimationFrame(frame);
 const dt=Math.min(50,now-last);last=now;ema=ema*.9+dt*.1;
 if(++frames%60===0){ if(ema>26&&quality>.5){quality=.5;resize();} else if(ema<14&&quality<.7){quality=.7;resize();} }
-if(now>=nextAt){spawn(now);nextAt=now+900+Math.random()*4200;}
+if(now>=nextAt){if(events.length<2)spawn(now);nextAt=now+2600+Math.random()*6000;}
 // idle drift so the scene lives without a cursor
 if(now-lastMove>4000){tx=.5+.28*Math.sin(now*.00013);ty=.42+.2*Math.cos(now*.0001);}
 px+=(tx-px)*.05; py+=(ty-py)*.05;
@@ -84,11 +88,11 @@ bg.style.setProperty("--mx",((px-.5)*2).toFixed(3));
 bg.style.setProperty("--my",((py-.5)*2).toFixed(3));
 bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-1.6).toFixed(2)}deg) rotateY(${((px-.5)*1.6).toFixed(2)}deg)`;
 // pack the 4 strongest live flashes
-events=events.filter(e=>now-e.t<e.decay*6&&(!e.re||now-e.re<e.decay*5));
+events=events.filter(e=>now-e.t<e.decay*4&&(!e.re||now-e.re<e.decay*3.5));
 const live=events.map(e=>{
 const age=now-e.t; let a=age<0?0:e.amp*Math.exp(-age/e.decay);
 if(e.re&&now>e.re)a+=e.amp*.6*Math.exp(-(now-e.re)/(e.decay*.7));
-if(age>=0&&age<160)a*=.88+.12*Math.sin(age*.11+e.seed*7);
+if(age>=0&&e.fl){let g=1;for(const p of e.fl){if(age>=p.s&&age<p.e){g=p.g;break;}}a*=g;}
 return {e,a};}).sort((u,v)=>v.a-u.a).slice(0,4);
 bolts.fill(0);
 live.forEach((s,i)=>{bolts[i*4]=s.e.x;bolts[i*4+1]=1-s.e.y;bolts[i*4+2]=s.a;bolts[i*4+3]=s.e.seed;});
