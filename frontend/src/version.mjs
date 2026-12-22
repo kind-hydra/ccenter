@@ -1,1 +1,1 @@
-export const APP_HASH = "de32e15a0d7080f5";
+export const APP_HASH = "29c024ef48456396";

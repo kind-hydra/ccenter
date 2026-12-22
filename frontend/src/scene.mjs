@@ -19,7 +19,7 @@ vec3 pal(float t){return vec3(.03,.05,.09)+vec3(.20,.34,.55)*cos(6.28318*(vec3(.
 void main(){
 vec2 frag=gl_FragCoord.xy;
 vec2 sp=(frag-.5*uRes)/uRes.y;           // unwarped screen coord (vignette/CA)
-vec2 p=sp*.82 + (uP-.5)*.06;             // zoomed + tiny parallax; overscan hides warp bleed
+vec2 p=sp*.82 + (uP-.5)*.02;             // zoomed + tiny parallax; overscan hides warp bleed
 float t=uT*.05;
 vec2 q=vec2(fbm(p+t*vec2(.3,.12)),fbm(p+vec2(5.2,1.3)-t*vec2(.2,.26)));
 vec2 r=vec2(fbm(p+2.4*q+vec2(1.7,9.2)+t*vec2(.35,.15)),fbm(p+2.4*q+vec2(8.3,2.8)-t*vec2(.26,.3)));
@@ -35,8 +35,10 @@ vec2 bp=(b.xy-.5)*vec2(uRes.x/uRes.y,1.);
 vec2 d=p-bp; float fall=exp(-dot(d,d)*3.2);
 float scatter=.25+.75*smoothstep(.2,.9,fbm(p*1.6+b.w));
 float L=b.z*fall*scatter;
+float core=exp(-dot(d,d)*22.);
 col+=L*vec3(.42,.58,1.0)*1.15;
-col+=b.z*fall*fall*vec3(.7,.8,1.)*.5;
+col+=b.z*fall*fall*vec3(.7,.8,1.)*.8;
+col+=b.z*core*vec3(1.4,1.5,1.6)*2.2;
 }
 col*=.92+.08*sin(uT*.3);                 // storm breathing
 col*=smoothstep(1.5,.35,length(sp));     // vignette on unwarped coord
@@ -67,7 +69,7 @@ function spawn(now){
 const n=1+(Math.random()<.3?1:0)+(Math.random()<.12?1:0);
 for(let i=0;i<n;i++){
 events.push({x:.12+Math.random()*.76,y:.15+Math.random()*.7,t:now+i*(60+Math.random()*160),
-amp:.45+Math.random()*.95,decay:160+Math.random()*420,seed:Math.random()*10,
+amp:.6+Math.random()*1.0,decay:90+Math.random()*170,seed:Math.random()*10,
 re:Math.random()<.45?now+120+Math.random()*240:0});
 }}
 function frame(now){
@@ -77,7 +79,7 @@ if(++frames%60===0){ if(ema>26&&quality>.5){quality=.5;resize();} else if(ema<14
 if(now>=nextAt){spawn(now);nextAt=now+900+Math.random()*4200;}
 // idle drift so the scene lives without a cursor
 if(now-lastMove>4000){tx=.5+.28*Math.sin(now*.00013);ty=.42+.2*Math.cos(now*.0001);}
-vx+=(tx-px)*.06;vx*=.88;px+=vx; vy+=(ty-py)*.06;vy*=.88;py+=vy;
+px+=(tx-px)*.05; py+=(ty-py)*.05;
 bg.style.setProperty("--mx",((px-.5)*2).toFixed(3));
 bg.style.setProperty("--my",((py-.5)*2).toFixed(3));
 bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-1.6).toFixed(2)}deg) rotateY(${((px-.5)*1.6).toFixed(2)}deg)`;
@@ -86,7 +88,7 @@ events=events.filter(e=>now-e.t<e.decay*6&&(!e.re||now-e.re<e.decay*5));
 const live=events.map(e=>{
 const age=now-e.t; let a=age<0?0:e.amp*Math.exp(-age/e.decay);
 if(e.re&&now>e.re)a+=e.amp*.6*Math.exp(-(now-e.re)/(e.decay*.7));
-a*=.82+.18*Math.sin(now*.09+e.seed*7);
+if(age>=0&&age<160)a*=.88+.12*Math.sin(age*.11+e.seed*7);
 return {e,a};}).sort((u,v)=>v.a-u.a).slice(0,4);
 bolts.fill(0);
 live.forEach((s,i)=>{bolts[i*4]=s.e.x;bolts[i*4+1]=1-s.e.y;bolts[i*4+2]=s.a;bolts[i*4+3]=s.e.seed;});
