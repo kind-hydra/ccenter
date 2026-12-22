@@ -88,11 +88,12 @@ bg.style.setProperty("--mx",((px-.5)*2).toFixed(3));
 bg.style.setProperty("--my",((py-.5)*2).toFixed(3));
 bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-1.6).toFixed(2)}deg) rotateY(${((px-.5)*1.6).toFixed(2)}deg)`;
 // pack the 4 strongest live flashes
-events=events.filter(e=>now-e.t<e.decay*4&&(!e.re||now-e.re<e.decay*3.5));
+events=events.filter(e=>now-e.t<e.decay*6);
 const live=events.map(e=>{
 const age=now-e.t; let a=age<0?0:e.amp*Math.exp(-age/e.decay);
 if(e.re&&now>e.re)a+=e.amp*.6*Math.exp(-(now-e.re)/(e.decay*.7));
 if(age>=0&&e.fl){let g=1;for(const p of e.fl){if(age>=p.s&&age<p.e){g=p.g;break;}}a*=g;}
+const life=e.decay*6,fw=400;if(age>life-fw){const k=Math.max(0,(life-age)/fw);a*=k*k;}
 return {e,a};}).sort((u,v)=>v.a-u.a).slice(0,4);
 bolts.fill(0);
 live.forEach((s,i)=>{bolts[i*4]=s.e.x;bolts[i*4+1]=1-s.e.y;bolts[i*4+2]=s.a;bolts[i*4+3]=s.e.seed;});
