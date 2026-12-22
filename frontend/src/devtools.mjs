@@ -13,22 +13,23 @@ const tbl=D.createElement("table");sTab.appendChild(tbl);
 const rows={};
 function row(k){const tr=D.createElement("tr");const a=D.createElement("td");a.textContent=k;const b=D.createElement("td");b.textContent="–";tr.append(a,b);tbl.appendChild(tr);rows[k]=b;}
 ["RAM now","RAM peak","RAM lowest","RAM limit","CPU busy","longtasks/s","GPU draw ms","GPU load(est)","render FPS","frame ms","tier","uptime"].forEach(row);
-// tweaks
 function slider(label,min,max,step,get,set){const l=el("label");const s=el("span");s.textContent=label;const r=D.createElement("input");r.type="range";r.min=min;r.max=max;r.step=step;r.value=get();r.oninput=()=>set(parseFloat(r.value));l.append(s,r);tTab.appendChild(l);return r;}
 const S=()=>window.__ccScene;
-slider("scale",.2,1,.05,()=>S()?S().quality:.7,v=>S()&&(S().quality=v));
-slider("fps cap",8,60,1,()=>S()?S().fpsCap:60,v=>S()&&(S().fpsCap=v));
+slider("scale",.3,1,.05,()=>S()?S().quality:.7,v=>S()&&(S().quality=v));
+slider("fps cap (0=off)",0,120,1,()=>S()?S().fpsCap:0,v=>S()&&(S().fpsCap=v));
 slider("bloom",0,3,.1,()=>S()?S().bloom:1,v=>S()&&(S().bloom=v));
 slider("flow",0,3,.1,()=>S()?S().flow:1,v=>S()&&(S().flow=v));
 const pl=el("label");const ps=el("span");ps.textContent="pause";const pc=D.createElement("input");pc.type="checkbox";pc.onchange=()=>S()&&(S().pause=pc.checked);pl.append(ps,pc);tTab.appendChild(pl);
 const strike=el("button","act");strike.textContent="trigger strike";strike.onclick=()=>S()&&S().strike();tTab.appendChild(strike);
+const clr=el("button","act");clr.textContent="clear saved";clr.onclick=()=>S()&&S().clear();tTab.appendChild(clr);
 bS.onclick=()=>{sTab.hidden=false;tTab.hidden=true;bS.classList.add("on");bT.classList.remove("on");};
 bT.onclick=()=>{sTab.hidden=true;tTab.hidden=false;bT.classList.add("on");bS.classList.remove("on");};
 bS.classList.add("on");
 D.body.appendChild(p);
-// metrics
 let peak=0,low=Infinity,lt=0,ltRate=0,lag=0,lastTick=performance.now();const T0=performance.now();
-try{new PerformanceObserver(l=>{for(const e of l.getEntries())lt+=e.duration;}).observe({entryTypes:["longtask"]});}catch(_){}
+// guarded longtask observer (unsupported on Firefox/Safari -> skip, no console error)
+try{if(PerformanceObserver.supportedEntryTypes&&PerformanceObserver.supportedEntryTypes.includes("longtask")){
+new PerformanceObserver(l=>{for(const e of l.getEntries())lt+=e.duration;}).observe({type:"longtask",buffered:true});}}catch(_){}
 setInterval(()=>{const n=performance.now();lag=Math.max(0,n-lastTick-1000);lastTick=n;ltRate=lt;lt=0;},1000);
 setInterval(()=>{
 if(p.hidden)return;
@@ -37,14 +38,14 @@ if(m){const u=m.usedJSHeapSize/1048576;peak=Math.max(peak,u);low=Math.min(low,u)
 rows["RAM now"].textContent=u.toFixed(1)+" MB";rows["RAM peak"].textContent=peak.toFixed(1)+" MB";
 rows["RAM lowest"].textContent=(low===Infinity?u:low).toFixed(1)+" MB";rows["RAM limit"].textContent=(m.jsHeapSizeLimit/1048576).toFixed(0)+" MB";}
 else{rows["RAM now"].textContent="n/a (Chrome)";}
-const cpu=Math.min(100,(lag+ltRate)/10);rows["CPU busy"].textContent=cpu.toFixed(0)+"%";
+rows["CPU busy"].textContent=Math.min(100,(lag+ltRate)/10).toFixed(0)+"%";
 rows["longtasks/s"].textContent=ltRate.toFixed(0)+" ms";
 const sc=S();
-if(sc){rows["GPU draw ms"].textContent=sc.drawMs.toFixed(2);rows["GPU load(est)"].textContent=Math.min(100,sc.drawMs/(1000/sc.fpsCap)*100).toFixed(0)+"%";
+if(sc){rows["GPU draw ms"].textContent=sc.drawMs.toFixed(2);
+rows["GPU load(est)"].textContent=Math.min(100,sc.drawMs/16.7*100).toFixed(0)+"%";
 rows["render FPS"].textContent=sc.fps.toFixed(0);rows["frame ms"].textContent=(1000/Math.max(1,sc.fps)).toFixed(1);rows["tier"].textContent=sc.tier;}
 rows["uptime"].textContent=((performance.now()-T0)/1000).toFixed(0)+"s";
 },500);
-// trigger: shift + middle click
 addEventListener("mousedown",e=>{if(e.button===1&&e.shiftKey)e.preventDefault();},{passive:false});
 addEventListener("auxclick",e=>{if(e.button===1&&e.shiftKey){e.preventDefault();p.hidden=!p.hidden;}});
 addEventListener("keydown",e=>{if(e.key==="Escape")p.hidden=true;});

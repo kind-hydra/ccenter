@@ -6,11 +6,20 @@ const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
 const LOW=matchMedia("(pointer: coarse)").matches||navigator.maxTouchPoints>0
 ||(navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4
 ||!!(navigator.connection&&navigator.connection.saveData);
-const SAVE=!!(navigator.connection&&navigator.connection.saveData);
-const FPS=LOW?(SAVE?24:30):60;
-const DPRCAP=LOW?1:1.5, QMIN=LOW?.35:.5, QMAX=LOW?.6:.75;
-let quality=LOW?.5:.7, fpsCap=FPS, bloomGain=1, flowSpeed=1, paused=false, drawMs=0, renderFps=0;
+const DPRCAP=LOW?1:1.5, QMIN=.3, QMAX=1;
+let quality=LOW?.5:.7, fpsCap=0, bloomGain=1, flowSpeed=1, paused=false, drawMs=0, renderFps=0;
 const OCT=LOW?3:4;
+// persist learned settings + tweaks
+const CK="cc_scene";
+function loadCfg(){try{const m=document.cookie.match(/(?:^|; )cc_scene=([^;]*)/);return m?JSON.parse(decodeURIComponent(m[1])):null;}catch(_){return null;}}
+let saveT=0;
+function saveCfg(){try{const v={q:quality,fps:fpsCap,bloom:bloomGain,flow:flowSpeed};
+document.cookie=CK+"="+encodeURIComponent(JSON.stringify(v))+";max-age=31536000;path=/;SameSite=Lax"+(location.protocol==="https:"?";Secure":"");}catch(_){}}
+function queueSave(){const n=performance.now();if(n-saveT>800){saveT=n;saveCfg();}}
+const cfg=loadCfg();
+if(cfg){if(typeof cfg.q==="number")quality=Math.min(QMAX,Math.max(QMIN,cfg.q));
+if(typeof cfg.fps==="number")fpsCap=cfg.fps;if(typeof cfg.bloom==="number")bloomGain=cfg.bloom;
+if(typeof cfg.flow==="number")flowSpeed=cfg.flow;}
 const gl=cv.getContext("webgl",{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:"low-power"});
 if(!gl){cv.remove();return;}
 const VS="attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
@@ -79,7 +88,7 @@ build();
 const T0=performance.now();
 const bolts=new Float32Array(16), scaled=new Float32Array(16);
 let events=[],nextAt=T0+1800;
-let tx=.5,ty=.42,px=.5,py=.42,lastMove=0,ema=1000/FPS,frames=0,raf=0,lastRender=0,lastAdj=0,rT=0;
+let tx=.5,ty=.42,px=.5,py=.42,lastMove=0,ema=16,frames=0,raf=0,lastRender=0,lastAdj=0,rT=0;
 function draw(now){
 for(let i=0;i<16;i++)scaled[i]=bolts[i]*(i%4===2?bloomGain:1);
 gl.uniform2f(uRes,cv.width,cv.height);gl.uniform1f(uT,(now-T0)*.001*flowSpeed);
@@ -88,8 +97,16 @@ const t0=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);drawMs=performance.no
 if(reduce){draw(T0);return;}
 addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(resize,150);},{passive:true});
 addEventListener("pointermove",e=>{tx=e.clientX/innerWidth;ty=e.clientY/innerHeight;lastMove=performance.now();},{passive:true});
-addEventListener("deviceorientation",e=>{if(e.gamma==null)return;
-tx=Math.min(1,Math.max(0,.5+e.gamma/60));ty=Math.min(1,Math.max(0,.42+(e.beta-45)/90));lastMove=performance.now();},{passive:true});
+// orientation: Sensor API (not deprecated); touch-only legacy fallback
+function setTilt(g,b){tx=Math.min(1,Math.max(0,.5+g/60));ty=Math.min(1,Math.max(0,.42+(b-45)/90));lastMove=performance.now();}
+if("RelativeOrientationSensor" in window){try{
+const s=new RelativeOrientationSensor({frequency:15});
+s.addEventListener("reading",()=>{const q=s.quaternion;if(!q)return;const[x,y,z,w]=q;
+const beta=Math.atan2(2*(w*x+y*z),1-2*(x*x+y*y))*57.2958;
+const gamma=Math.asin(Math.max(-1,Math.min(1,2*(w*y-z*x))))*57.2958;setTilt(gamma,beta);});
+s.addEventListener("error",()=>{});s.start();
+}catch(_){}}
+else if(LOW&&"DeviceOrientationEvent" in window){addEventListener("deviceorientation",e=>{if(e.gamma==null)return;setTilt(e.gamma,e.beta);},{passive:true});}
 cv.addEventListener("webglcontextlost",e=>{e.preventDefault();if(raf){cancelAnimationFrame(raf);raf=0;}},{passive:false});
 cv.addEventListener("webglcontextrestored",()=>{try{build();if(!raf){lastRender=performance.now();raf=requestAnimationFrame(frame);}}catch(_){cv.remove();}});
 function spawn(now){
@@ -104,15 +121,13 @@ amp:.45+Math.random()*.7,decay:380+Math.random()*420,seed:Math.random()*10,fl,
 re:Math.random()<.4?now+260+Math.random()*420:0});}}
 function frame(now){
 raf=requestAnimationFrame(frame);
-const INTERVAL=1000/fpsCap;
-const idle=LOW&&events.length===0&&now-lastMove>4000;
-const iv=idle?INTERVAL*1.5:INTERVAL;
-if(now-lastRender<iv-1)return;
+if(fpsCap>0){const iv=1000/fpsCap;if(now-lastRender<iv-1)return;}
 const dt=Math.min(100,now-lastRender);lastRender=now;
 ema=ema*.9+dt*.1;renderFps=1000/ema;
-if(now-lastAdj>2000){lastAdj=now;
-if(ema>iv*1.5&&quality>QMIN){quality=Math.max(QMIN,quality-.1);resize();}
-else if(ema<iv*1.05&&quality<QMAX){quality=Math.min(QMAX,quality+.05);resize();}}
+// dynamic resolution: push up with headroom, down when over budget (no fps cap)
+if(now-lastAdj>1200){lastAdj=now;
+if(ema>20&&quality>QMIN){quality=Math.max(QMIN,quality-.08);resize();queueSave();}
+else if(ema<15&&quality<QMAX){quality=Math.min(QMAX,quality+.05);resize();queueSave();}}
 if(now>=nextAt){if(events.length<2)spawn(now);nextAt=now+2600+Math.random()*6000;}
 if(now-lastMove>4000){tx=.5+.28*Math.sin(now*.00013);ty=.42+.2*Math.cos(now*.0001);}
 px+=(tx-px)*.05;py+=(ty-py)*.05;
@@ -133,15 +148,17 @@ live.forEach((s,i)=>{bolts[i*4]=s.e.x;bolts[i*4+1]=1-s.e.y;bolts[i*4+2]=s.a;bolt
 frames++;
 if(!paused)draw(now);
 }
-document.addEventListener("visibilitychange",()=>{if(document.hidden){if(raf){cancelAnimationFrame(raf);raf=0;}}
+document.addEventListener("visibilitychange",()=>{if(document.hidden){saveCfg();if(raf){cancelAnimationFrame(raf);raf=0;}}
 else if(!raf){lastRender=performance.now();raf=requestAnimationFrame(frame);}});
 window.__ccScene={
 get fps(){return renderFps},get drawMs(){return drawMs},get quality(){return quality},
 get tier(){return LOW?"low":"high"},get bloom(){return bloomGain},get flow(){return flowSpeed},
 get fpsCap(){return fpsCap},get paused(){return paused},
-set quality(v){quality=Math.min(1,Math.max(.2,v));resize();},
-set bloom(v){bloomGain=v},set flow(v){flowSpeed=v},set fpsCap(v){fpsCap=Math.min(60,Math.max(8,v))},
-set pause(v){paused=!!v},strike(){spawn(performance.now());}};
+set quality(v){quality=Math.min(QMAX,Math.max(QMIN,v));resize();queueSave();},
+set bloom(v){bloomGain=v;queueSave();},set flow(v){flowSpeed=v;queueSave();},
+set fpsCap(v){fpsCap=Math.min(120,Math.max(0,v));queueSave();},
+set pause(v){paused=!!v;},strike(){spawn(performance.now());},
+clear(){try{document.cookie=CK+"=;max-age=0;path=/";}catch(_){}}};
 raf=requestAnimationFrame(frame);
 }catch(e){const cv=document.getElementById("fx");if(cv)cv.remove();}
 }
