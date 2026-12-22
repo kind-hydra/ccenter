@@ -1,4 +1,3 @@
-// Storm-fluid parallax. Tiered: desktop full quality; handheld low-octave/30fps/DPR1.
 export function initScene(){
 try{
 const bg=document.querySelector(".bg"); const cv=document.getElementById("fx");
@@ -8,9 +7,9 @@ const LOW=matchMedia("(pointer: coarse)").matches||navigator.maxTouchPoints>0
 ||(navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4
 ||!!(navigator.connection&&navigator.connection.saveData);
 const SAVE=!!(navigator.connection&&navigator.connection.saveData);
-const FPS=LOW?(SAVE?24:30):60, INTERVAL=1000/FPS;
+const FPS=LOW?(SAVE?24:30):60;
 const DPRCAP=LOW?1:1.5, QMIN=LOW?.35:.5, QMAX=LOW?.6:.75;
-let quality=LOW?.5:.7;
+let quality=LOW?.5:.7, fpsCap=FPS, bloomGain=1, flowSpeed=1, paused=false, drawMs=0, renderFps=0;
 const OCT=LOW?3:4;
 const gl=cv.getContext("webgl",{antialias:false,alpha:false,depth:false,stencil:false,powerPreference:"low-power"});
 if(!gl){cv.remove();return;}
@@ -32,9 +31,7 @@ float fbm(vec2 p){float v=0.,a=.5;mat2 m=mat2(1.6,1.2,-1.2,1.6);
 for(int i=0;i<OCT;i++){v+=a*noise(p);p=m*p;a*=.5;}return v;}
 vec3 pal(float t){return vec3(.03,.05,.09)+vec3(.20,.34,.55)*cos(6.28318*(vec3(.9,.85,.8)*t+vec3(.52,.60,.74)));}
 void main(){
-vec2 frag=gl_FragCoord.xy;
-vec2 sp=(frag-.5*uRes)/uRes.y;
-vec2 p=sp*.82+(uP-.5)*.02;
+vec2 frag=gl_FragCoord.xy;vec2 sp=(frag-.5*uRes)/uRes.y;vec2 p=sp*.82+(uP-.5)*.02;
 float t=uT*.05;
 vec2 q=vec2(fbm(p+t*vec2(.3,.12)),fbm(p+vec2(5.2,1.3)-t*vec2(.2,.26)));
 #ifdef LOW
@@ -42,22 +39,17 @@ vec2 r=q.yx*1.3+vec2(1.7,9.2);
 #else
 vec2 r=vec2(fbm(p+2.4*q+vec2(1.7,9.2)+t*vec2(.35,.15)),fbm(p+2.4*q+vec2(8.3,2.8)-t*vec2(.26,.3)));
 #endif
-float f=fbm(p+2.2*r);
-float fc=clamp(f,0.,1.);
-float ca=.010*length(sp);
+float f=fbm(p+2.2*r);float fc=clamp(f,0.,1.);float ca=.010*length(sp);
 #ifdef LOW
-vec3 col=pal(f);
-col.r*=1.+ca*8.;col.b*=1.-ca*8.;
+vec3 col=pal(f);col.r*=1.+ca*8.;col.b*=1.-ca*8.;
 #else
 vec3 col=vec3(pal(f+ca).r,pal(f).g,pal(f-ca).b);
 #endif
 col*=.28+.72*smoothstep(.25,.85,f);
 col+=vec3(.06,.11,.22)*fc*fc*fc;
-float scatter=.25+.75*smoothstep(.2,.9,f);
 for(int i=0;i<4;i++){
 vec4 b=uBolt[i];if(b.z<=0.001)continue;
-vec2 bp=(b.xy-.5)*vec2(uRes.x/uRes.y,1.);
-vec2 d=p-bp;float dd=dot(d,d);if(dd>2.5)continue;
+vec2 bp=(b.xy-.5)*vec2(uRes.x/uRes.y,1.);vec2 d=p-bp;float dd=dot(d,d);if(dd>2.5)continue;
 float fall=exp(-dd*3.2);
 float sc=.25+.75*smoothstep(.2,.9,f*.9+.1*sin(b.w));
 col+=b.z*fall*sc*vec3(.42,.58,1.0);
@@ -70,6 +62,9 @@ col+=hash(frag+fract(uT)*100.)*.035-.0175;
 col=col/(1.+col*.30);
 gl_FragColor=vec4(max(col,0.),1.);}`;
 let pr,uRes,uT,uP,uB;
+function resize(){const w=bg.clientWidth,h=bg.clientHeight,dpr=Math.min(devicePixelRatio||1,DPRCAP);
+cv.width=Math.max(2,Math.floor(w*dpr*quality));cv.height=Math.max(2,Math.floor(h*dpr*quality));
+gl.viewport(0,0,cv.width,cv.height);}
 function build(){
 const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
 if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o;};
@@ -79,23 +74,17 @@ gl.useProgram(pr);
 const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const loc=gl.getAttribLocation(pr,"p");gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-const U=n=>gl.getUniformLocation(pr,n);
-uRes=U("uRes");uT=U("uT");uP=U("uP");uB=U("uBolt");
-resize();
-}
-function resize(){const w=bg.clientWidth,h=bg.clientHeight,dpr=Math.min(devicePixelRatio||1,DPRCAP);
-cv.width=Math.max(2,Math.floor(w*dpr*quality));cv.height=Math.max(2,Math.floor(h*dpr*quality));
-gl.viewport(0,0,cv.width,cv.height);}
+const U=n=>gl.getUniformLocation(pr,n);uRes=U("uRes");uT=U("uT");uP=U("uP");uB=U("uBolt");resize();}
 build();
 const T0=performance.now();
-const bolts=new Float32Array(16);
+const bolts=new Float32Array(16), scaled=new Float32Array(16);
 let events=[],nextAt=T0+1800;
-let tx=.5,ty=.42,px=.5,py=.42,lastMove=0,ema=INTERVAL,frames=0,raf=0,lastRender=0,lastAdj=0,rT=0;
+let tx=.5,ty=.42,px=.5,py=.42,lastMove=0,ema=1000/FPS,frames=0,raf=0,lastRender=0,lastAdj=0,rT=0;
 function draw(now){
-gl.uniform2f(uRes,cv.width,cv.height);gl.uniform1f(uT,(now-T0)*.001);
-gl.uniform2f(uP,px,py);gl.uniform4fv(uB,bolts);
-gl.drawArrays(gl.TRIANGLES,0,3);
-}
+for(let i=0;i<16;i++)scaled[i]=bolts[i]*(i%4===2?bloomGain:1);
+gl.uniform2f(uRes,cv.width,cv.height);gl.uniform1f(uT,(now-T0)*.001*flowSpeed);
+gl.uniform2f(uP,px,py);gl.uniform4fv(uB,scaled);
+const t0=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);drawMs=performance.now()-t0;}
 if(reduce){draw(T0);return;}
 addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(resize,150);},{passive:true});
 addEventListener("pointermove",e=>{tx=e.clientX/innerWidth;ty=e.clientY/innerHeight;lastMove=performance.now();},{passive:true});
@@ -112,15 +101,15 @@ const g=r<.15?.3+Math.random()*.15:r<.45?.55+Math.random()*.2:r<.8?.95+Math.rand
 fl.push({s:ft,e:ft+dur,g});ft+=dur;}
 events.push({x:.12+Math.random()*.76,y:.15+Math.random()*.7,t:now+i*(240+Math.random()*420),
 amp:.45+Math.random()*.7,decay:380+Math.random()*420,seed:Math.random()*10,fl,
-re:Math.random()<.4?now+260+Math.random()*420:0});
-}}
+re:Math.random()<.4?now+260+Math.random()*420:0});}}
 function frame(now){
 raf=requestAnimationFrame(frame);
+const INTERVAL=1000/fpsCap;
 const idle=LOW&&events.length===0&&now-lastMove>4000;
 const iv=idle?INTERVAL*1.5:INTERVAL;
 if(now-lastRender<iv-1)return;
 const dt=Math.min(100,now-lastRender);lastRender=now;
-ema=ema*.9+dt*.1;
+ema=ema*.9+dt*.1;renderFps=1000/ema;
 if(now-lastAdj>2000){lastAdj=now;
 if(ema>iv*1.5&&quality>QMIN){quality=Math.max(QMIN,quality-.1);resize();}
 else if(ema<iv*1.05&&quality<QMAX){quality=Math.min(QMAX,quality+.05);resize();}}
@@ -131,8 +120,7 @@ if(!LOW||(frames&1)===0){
 bg.style.setProperty("--mx",((px-.5)*2).toFixed(3));
 bg.style.setProperty("--my",((py-.5)*2).toFixed(3));
 const tilt=LOW?1.0:1.6;
-bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-tilt).toFixed(2)}deg) rotateY(${((px-.5)*tilt).toFixed(2)}deg)`;
-}
+bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-tilt).toFixed(2)}deg) rotateY(${((px-.5)*tilt).toFixed(2)}deg)`;}
 events=events.filter(e=>now-e.t<e.decay*6);
 const live=events.map(e=>{
 const age=now-e.t;let a=age<0?0:e.amp*Math.exp(-age/e.decay);
@@ -143,10 +131,17 @@ return{e,a};}).sort((u,v)=>v.a-u.a).slice(0,4);
 bolts.fill(0);
 live.forEach((s,i)=>{bolts[i*4]=s.e.x;bolts[i*4+1]=1-s.e.y;bolts[i*4+2]=s.a;bolts[i*4+3]=s.e.seed;});
 frames++;
-draw(now);
+if(!paused)draw(now);
 }
 document.addEventListener("visibilitychange",()=>{if(document.hidden){if(raf){cancelAnimationFrame(raf);raf=0;}}
 else if(!raf){lastRender=performance.now();raf=requestAnimationFrame(frame);}});
+window.__ccScene={
+get fps(){return renderFps},get drawMs(){return drawMs},get quality(){return quality},
+get tier(){return LOW?"low":"high"},get bloom(){return bloomGain},get flow(){return flowSpeed},
+get fpsCap(){return fpsCap},get paused(){return paused},
+set quality(v){quality=Math.min(1,Math.max(.2,v));resize();},
+set bloom(v){bloomGain=v},set flow(v){flowSpeed=v},set fpsCap(v){fpsCap=Math.min(60,Math.max(8,v))},
+set pause(v){paused=!!v},strike(){spawn(performance.now());}};
 raf=requestAnimationFrame(frame);
 }catch(e){const cv=document.getElementById("fx");if(cv)cv.remove();}
 }

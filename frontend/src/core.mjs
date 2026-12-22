@@ -4,6 +4,7 @@ import { STABLE_URL } from "./config.mjs";
 import * as persist from "./persist.mjs";
 import { CORE_VERSION } from "./coreversion.mjs";
 import { initScene } from "./scene.mjs";
+import { initDevtools } from "./devtools.mjs";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tunnel = STABLE_URL;
@@ -90,9 +91,11 @@ sess = newSession();
 }
 boot();
 initScene();
+initDevtools();
 // scene rev2
 // scene rev3
 // scene rev4
 // scene rev5
 // scene rev6
 // scene rev7
+// devtools rev1
