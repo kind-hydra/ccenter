@@ -73,7 +73,8 @@ gl_FragColor=vec4(max(col,0.),1.);}`;
 let pr,uRes,uT,uP,uB;
 function resize(){const w=bg.clientWidth,h=bg.clientHeight,dpr=Math.min(devicePixelRatio||1,DPRCAP);
 cv.width=Math.max(2,Math.floor(w*dpr*quality));cv.height=Math.max(2,Math.floor(h*dpr*quality));
-gl.viewport(0,0,cv.width,cv.height);}
+gl.viewport(0,0,cv.width,cv.height);
+const gs=Math.max(.45,Math.min(1,Math.min(innerWidth,innerHeight)/760));bg.style.setProperty("--gs",gs.toFixed(3));}
 function build(){
 const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
 if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o;};

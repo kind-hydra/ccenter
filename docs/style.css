@@ -108,3 +108,7 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 
 /* 404: grayscale parallax */
 body.nf .bg{filter:grayscale(1)}
+
+/* responsive geometry */
+.geos{position:absolute;inset:0;transform:scale(var(--gs,1));transform-origin:50% 50%}
+@media (max-width:560px){.geos .r3,.geos .r4,.geos .l3,.geos .d4,.geos .d5{display:none}}
