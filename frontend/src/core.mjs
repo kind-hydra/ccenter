@@ -25,7 +25,7 @@ if (typeof WebAssembly !== "object" || typeof WebAssembly.instantiate !== "funct
 try { await WebAssembly.instantiate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])); return true; } catch (_) { return false; }
 }
 function hardError(msg) {
-  const o = document.createElement("div");
+  const o = document.createElement("div"); o.id = "cc-harderr";
   o.style.cssText = "position:fixed;inset:0;background:#0b0d10;color:#fff;display:flex;align-items:center;justify-content:center;z-index:2147483647;font:16px/1.5 system-ui;text-align:center;padding:24px";
   const box = document.createElement("div");
   const h = document.createElement("h2"); h.textContent = "Core outdated";
@@ -101,3 +101,4 @@ initDevtools();
 // devtools rev1
 // perf rev9
 // stats rev10
+// focus rev11

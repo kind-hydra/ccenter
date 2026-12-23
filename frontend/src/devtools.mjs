@@ -12,7 +12,7 @@ const sTab=el("div"),tTab=el("div");tTab.hidden=true;p.append(sTab,tTab);
 const tbl=D.createElement("table");sTab.appendChild(tbl);
 const rows={};
 function row(k){const tr=D.createElement("tr");const a=D.createElement("td");a.textContent=k;const b=D.createElement("td");b.textContent="–";tr.append(a,b);tbl.appendChild(tr);rows[k]=b;}
-["RAM now","RAM peak","RAM lowest","RAM limit","device RAM","cores","DPR","GPU renderer","CPU busy","longtasks/s","GPU ms","submit ms","GPU load(est)","render FPS","frame ms","tier","uptime"].forEach(row);
+["RAM now","RAM peak","RAM lowest","RAM limit","device RAM","cores","DPR","GPU renderer","CPU busy","longtasks/s","GPU ms","submit ms","GPU load(est)","render FPS","frame ms","tier","scene","uptime"].forEach(row);
 let renderer="n/a";
 try{const c=D.createElement("canvas");const g=c.getContext("webgl");const e=g&&g.getExtension("WEBGL_debug_renderer_info");if(e)renderer=String(g.getParameter(e.UNMASKED_RENDERER_WEBGL));}catch(_){}
 rows["GPU renderer"].textContent=renderer;
@@ -50,7 +50,7 @@ if(sc){
 rows["GPU ms"].textContent=sc.gpuMs!=null?sc.gpuMs.toFixed(2):"n/a";
 rows["submit ms"].textContent=sc.drawMs.toFixed(2);
 rows["GPU load(est)"].textContent=sc.gpuMs!=null?Math.min(100,sc.gpuMs/16.7*100).toFixed(0)+"%":"n/a";
-rows["render FPS"].textContent=sc.fps.toFixed(0);rows["frame ms"].textContent=(1000/Math.max(1,sc.fps)).toFixed(1);rows["tier"].textContent=sc.tier;}
+rows["render FPS"].textContent=sc.fps.toFixed(0);rows["frame ms"].textContent=(1000/Math.max(1,sc.fps)).toFixed(1);rows["tier"].textContent=sc.tier;rows["scene"].textContent=sc.state;}
 rows["uptime"].textContent=((performance.now()-T0)/1000).toFixed(0)+"s";
 },500);
 addEventListener("mousedown",e=>{if(e.button===1&&e.shiftKey)e.preventDefault();},{passive:false});

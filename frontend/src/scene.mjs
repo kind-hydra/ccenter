@@ -110,8 +110,8 @@ const gamma=Math.asin(Math.max(-1,Math.min(1,2*(w*y-z*x))))*57.2958;setTilt(gamm
 s.addEventListener("error",()=>{});s.start();
 }catch(_){}}
 else if(LOW&&"DeviceOrientationEvent" in window){addEventListener("deviceorientation",e=>{if(e.gamma==null)return;setTilt(e.gamma,e.beta);},{passive:true});}
-cv.addEventListener("webglcontextlost",e=>{e.preventDefault();if(raf){cancelAnimationFrame(raf);raf=0;}},{passive:false});
-cv.addEventListener("webglcontextrestored",()=>{try{build();if(!raf){lastRender=performance.now();raf=requestAnimationFrame(frame);}}catch(_){cv.remove();}});
+cv.addEventListener("webglcontextlost",e=>{e.preventDefault();if(raf){cancelAnimationFrame(raf);raf=0;}pendQ=null;gpuMs=null;},{passive:false});
+cv.addEventListener("webglcontextrestored",()=>{try{build();update();}catch(_){cv.remove();}});
 function spawn(now){
 const n=1+(Math.random()<.12?1:0);
 for(let i=0;i<n;i++){
@@ -154,17 +154,36 @@ if(timerExt&&pendQ){const av=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RES
 if(av&&!dis)gpuMs=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RESULT_EXT)/1e6;
 if(av||dis){timerExt.deleteQueryEXT(pendQ);pendQ=null;}}
 }
-document.addEventListener("visibilitychange",()=>{if(document.hidden){saveCfg();if(raf){cancelAnimationFrame(raf);raf=0;}}
-else if(!raf){lastRender=performance.now();raf=requestAnimationFrame(frame);}});
+let focused=document.hasFocus(),loseExt=null;
+function covered(){
+if(document.getElementById("cc-session")||document.getElementById("cc-black")||document.getElementById("cc-harderr"))return true;
+const c=document.getElementById("crash");return !!(c&&!c.hidden);
+}
+function update(){
+const cov=covered();
+cv.style.visibility=cov?"hidden":"";
+if(cov){if(raf){cancelAnimationFrame(raf);raf=0;}saveCfg();
+if(!gl.isContextLost()){loseExt=loseExt||gl.getExtension("WEBGL_lose_context");if(loseExt)loseExt.loseContext();}
+return;}
+if(gl.isContextLost()){if(loseExt)loseExt.restoreContext();return;}
+if(!document.hidden&&focused){if(!raf){lastRender=performance.now();nextAt=Math.max(nextAt,performance.now()+600);raf=requestAnimationFrame(frame);}}
+else if(raf){cancelAnimationFrame(raf);raf=0;saveCfg();}
+}
+addEventListener("focus",()=>{focused=true;update();},{passive:true});
+addEventListener("blur",()=>{focused=false;update();},{passive:true});
+document.addEventListener("visibilitychange",update);
+const mo=new MutationObserver(update);
+mo.observe(document.body,{childList:true});
+const cr=document.getElementById("crash");if(cr)mo.observe(cr,{attributes:true,attributeFilter:["hidden"]});
 window.__ccScene={
 get fps(){return renderFps},get drawMs(){return drawMs},get gpuMs(){return gpuMs},get quality(){return quality},
 get tier(){return LOW?"low":"high"},get bloom(){return bloomGain},get flow(){return flowSpeed},
-get fpsCap(){return fpsCap},get paused(){return paused},
+get fpsCap(){return fpsCap},get paused(){return paused},get state(){return document.hidden?"hidden":!focused?"blur":covered()?"covered":paused?"paused":"run"},
 set quality(v){quality=Math.min(QMAX,Math.max(QMIN,v));resize();queueSave();},
 set bloom(v){bloomGain=v;queueSave();},set flow(v){flowSpeed=v;queueSave();},
 set fpsCap(v){fpsCap=Math.min(120,Math.max(0,v));queueSave();},
 set pause(v){paused=!!v;},strike(){spawn(performance.now());},
 clear(){try{document.cookie=CK+"=;max-age=0;path=/";}catch(_){}}};
-raf=requestAnimationFrame(frame);
+update();
 }catch(e){const cv=document.getElementById("fx");if(cv)cv.remove();}
 }
