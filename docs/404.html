@@ -4,26 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'">
-<meta http-equiv="refresh" content="15;url=/ccenter/">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; object-src 'none'; form-action 'none'; require-trusted-types-for 'script'">
 <title>404 — ccenter</title>
 <link rel="icon" href="/ccenter/favicon.ico">
+<link rel="stylesheet" href="/ccenter/style.css">
 <style>
-body{margin:0;min-height:100vh;background:#000;color:#e6edf3;display:grid;place-items:center;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.card{background:#0d1117;border:1px solid #30363d;border-radius:20px;padding:2rem 2.5rem;text-align:center;max-width:420px}
-h1{margin:0;font-size:2.4rem;color:#2563eb;letter-spacing:.08em}
-p{color:#9da7b3;margin:.6rem 0 1.2rem}
-a{display:inline-block;background:#1f6feb;color:#fff;text-decoration:none;border-radius:10px;padding:.6rem 1.2rem;font-weight:600}
-small{display:block;margin-top:1rem;color:#5c5c5c}
-@media (prefers-color-scheme: light){body{background:#fff;color:#f4f4f5}.card{background:#101013;border-color:#2c2c33}h1{color:#89b4fa}}
+.nf{position:relative;z-index:1;width:100%;max-width:480px;margin:0 auto;box-sizing:border-box;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:14px;font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:24px;display:flex;flex-direction:column;gap:12px}
+.nf h1{color:#e6edf3;font-size:22px;font-weight:700;line-height:1.2;margin:0}
+.nf .msg{color:#9da7b3;font-size:13px;line-height:1.6;margin:0;overflow-wrap:anywhere}
+.nf code{color:#58a6ff;background:#161b22;border:1px solid #30363d;border-radius:6px;padding:2px 6px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace}
+.nf .hint{color:#6e7681;font-size:12px;margin:0}
 </style>
 </head>
 <body>
-<div class="card">
-<h1>404</h1>
-<p>this path does not exist on ccenter.</p>
-<a href="/ccenter/">return to ccenter</a>
-<small>redirecting in 15s…</small>
+<div class="bg" aria-hidden="true">
+<canvas id="fx"></canvas>
+<div class="geo ring r1"></div><div class="geo ring r2"></div><div class="geo ring r3"></div><div class="geo ring r4"></div>
+<div class="geo line l1"></div><div class="geo line l2"></div><div class="geo line l3"></div>
+<div class="geo pt d1"></div><div class="geo pt d2"></div><div class="geo pt d3"></div><div class="geo pt d4"></div><div class="geo pt d5"></div>
 </div>
+<div class="nf" role="alert">
+<h1>404</h1>
+<p class="msg">requested <code id="req">"unknown"</code> not found</p>
+<p class="hint">this path does not exist on ccenter. check the address and try again.</p>
+</div>
+<script type="module" src="/ccenter/404.js"></script>
 </body>
 </html>

@@ -1,1 +1,1 @@
-export const CORE_VERSION = "5151d65f4bd016c7";
+export const CORE_VERSION = "0a2b46ff5ed25586";

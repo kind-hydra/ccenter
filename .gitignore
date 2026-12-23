@@ -83,3 +83,4 @@ captcha.off
 !404.html
 !frontend/static/404.html
 !docs/404.html
+!docs/404.js
