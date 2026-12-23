@@ -105,3 +105,6 @@ body.err .bg,body.err .wrap{filter:grayscale(1)}
 
 /* handheld scene */
 @media (pointer:coarse){.bg{inset:-5%}}
+
+/* 404: grayscale parallax */
+body.nf .bg{filter:grayscale(1)}
