@@ -200,6 +200,7 @@ async function bootUI(){
   $("setup").classList.add("active"); if(sizeWrap) sizeWrap();
   const tc = $("to-captcha"); if(tc) tc.onclick = () => { const u = $("username").value.trim(); if(!u){ $("setuperr").textContent = "pick a username"; return; } $("step-user").hidden = true; $("step-captcha").hidden = false; loadCaptcha(); };
   $("create").onclick = create;
+const cx = $("cap-x"); if(cx) cx.onclick = () => { $("step-captcha").hidden = true; $("step-user").hidden = false; const e = $("setuperr"); if(e) e.textContent = ""; const inp = $("captcha"); if(inp) inp.value = ""; captchaId = ""; clearTimeout(captchaTimer); const u = $("username"); if(u){ u.focus(); u.select(); } };
   const ci = $("captcha-img"); if(ci) ci.onclick = () => { const n = Date.now(); if(n - lastRefresh < 1000) return; lastRefresh = n; loadCaptcha(); };
   $("import-id").onclick = () => $("import-file").click();
   $("import-file").onchange = async e => { const f = e.target.files[0]; if(!f) return; setBusy($("import-id"), true); try { await restoreFromFile(f); } finally { setBusy($("import-id"), false); e.target.value = ""; } };
