@@ -7,10 +7,9 @@ const LOW=matchMedia("(pointer: coarse)").matches||navigator.maxTouchPoints>0
 ||(navigator.deviceMemory||8)<=4||(navigator.hardwareConcurrency||8)<=4
 ||!!(navigator.connection&&navigator.connection.saveData);
 const DPRCAP=LOW?1:1.5, QMIN=.3, QMAX=1;
-let quality=LOW?.5:.7, fpsCap=0, bloomGain=1, flowSpeed=1, paused=false, drawMs=0, renderFps=0;
+let quality=LOW?.5:.7, fpsCap=0, bloomGain=1, flowSpeed=1, paused=false, drawMs=0, renderFps=0, auto=true;
 let gpuMs=null,pendQ=null,timerExt=null;
 const OCT=LOW?3:4;
-// persist learned settings + tweaks
 const CK="cc_scene";
 function loadCfg(){try{const m=document.cookie.match(/(?:^|; )cc_scene=([^;]*)/);return m?JSON.parse(decodeURIComponent(m[1])):null;}catch(_){return null;}}
 let saveT=0;
@@ -84,12 +83,19 @@ gl.useProgram(pr);
 const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const loc=gl.getAttribLocation(pr,"p");gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-const U=n=>gl.getUniformLocation(pr,n);uRes=U("uRes");uT=U("uT");uP=U("uP");uB=U("uBolt");timerExt=gl.getExtension("EXT_disjoint_timer_query");resize();}
+const U=n=>gl.getUniformLocation(pr,n);uRes=U("uRes");uT=U("uT");uP=U("uP");uB=U("uBolt");
+timerExt=gl.getExtension("EXT_disjoint_timer_query");resize();}
 build();
 const T0=performance.now();
+// ---- native refresh-rate probe (unloaded rAF) ----
+const RATES=[24,30,48,50,60,72,75,90,100,120,144,165,180,240,280,360];
+let nativeHz=60,nativeMs=1000/60,probing=false,probeSamples=[],lastProbeTick=0,lastProbeAt=0;
+function snapHz(hz){let best=Math.round(hz),bd=1e9;for(const r of RATES){const d=Math.abs(r-hz);if(d<bd){bd=d;best=r;}}
+return bd<=Math.max(3,best*.07)?best:Math.round(hz);}
+function startProbe(){if(probing||reduce)return;probing=true;probeSamples=[];lastProbeTick=0;lastProbeAt=performance.now();}
 const bolts=new Float32Array(16), scaled=new Float32Array(16);
 let events=[],nextAt=T0+1800;
-let tx=.5,ty=.42,px=.5,py=.42,lastMove=0,ema=16.7,disp=16.7,upAfter=0,auto=true,frames=0,raf=0,lastRender=0,lastAdj=0,rT=0;
+let tx=.5,ty=.42,px=.5,py=.42,lastMove=0,ema=16.7,upAfter=0,frames=0,raf=0,lastRender=0,lastAdj=0,rT=0;
 function draw(now){
 for(let i=0;i<16;i++)scaled[i]=bolts[i]*(i%4===2?bloomGain:1);
 gl.uniform2f(uRes,cv.width,cv.height);gl.uniform1f(uT,(now-T0)*.001*flowSpeed);
@@ -98,9 +104,8 @@ if(timerExt&&!pendQ){pendQ=timerExt.createQueryEXT();timerExt.beginQueryEXT(time
 const t0=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);drawMs=performance.now()-t0;
 if(timerExt&&pendQ)timerExt.endQueryEXT(timerExt.TIME_ELAPSED_EXT);}
 if(reduce){draw(T0);return;}
-addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(resize,150);},{passive:true});
+addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(()=>{resize();startProbe();},150);},{passive:true});
 addEventListener("pointermove",e=>{tx=e.clientX/innerWidth;ty=e.clientY/innerHeight;lastMove=performance.now();},{passive:true});
-// orientation: Sensor API (not deprecated); touch-only legacy fallback
 function setTilt(g,b){tx=Math.min(1,Math.max(0,.5+g/60));ty=Math.min(1,Math.max(0,.42+(b-45)/90));lastMove=performance.now();}
 if("RelativeOrientationSensor" in window){try{
 const s=new RelativeOrientationSensor({frequency:15});
@@ -124,14 +129,21 @@ amp:.45+Math.random()*.7,decay:380+Math.random()*420,seed:Math.random()*10,fl,
 re:Math.random()<.4?now+260+Math.random()*420:0});}}
 function frame(now){
 raf=requestAnimationFrame(frame);
+// probe phase: measure native cadence with NO rendering work
+if(probing){
+if(lastProbeTick){const d=now-lastProbeTick;if(d>0&&d<250)probeSamples.push(d);}
+lastProbeTick=now;
+if(probeSamples.length>=30){probing=false;
+const s=probeSamples.slice().sort((a,b)=>a-b);const med=s[s.length>>1]||16.7;
+nativeHz=snapHz(1000/med);nativeMs=1000/nativeHz;ema=nativeMs;lastRender=now;}
+return;}
 if(fpsCap>0){const iv=1000/fpsCap;if(now-lastRender<iv-1)return;}
 const dt=Math.min(100,now-lastRender);lastRender=now;
 ema=ema*.9+dt*.1;renderFps=1000/ema;
-if(dt<disp)disp=dt;else disp=Math.min(34,disp+0.003);if(disp<4)disp=4;
-// dynamic resolution: push up with headroom, down when over budget (no fps cap)
+if(now-lastProbeAt>45000)startProbe();
 if(auto&&now-lastAdj>1200){
-if(ema>disp*1.35&&quality>QMIN){quality=Math.max(QMIN,quality-.08);resize();queueSave();lastAdj=now;upAfter=now+4000;}
-else if(ema<disp*1.12&&quality<QMAX&&now>upAfter){quality=Math.min(QMAX,quality+.05);resize();queueSave();lastAdj=now;}}
+if(ema>nativeMs*1.35&&quality>QMIN){quality=Math.max(QMIN,quality-.08);resize();queueSave();lastAdj=now;upAfter=now+4000;}
+else if(ema<nativeMs*1.12&&quality<QMAX&&now>upAfter){quality=Math.min(QMAX,quality+.05);resize();queueSave();lastAdj=now;}}
 if(now>=nextAt){if(events.length<2)spawn(now);nextAt=now+2600+Math.random()*6000;}
 if(now-lastMove>4000){tx=.5+.28*Math.sin(now*.00013);ty=.42+.2*Math.cos(now*.0001);}
 px+=(tx-px)*.05;py+=(ty-py)*.05;
@@ -155,11 +167,11 @@ if(timerExt&&pendQ){const av=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RES
 if(av&&!dis)gpuMs=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RESULT_EXT)/1e6;
 if(av||dis){timerExt.deleteQueryEXT(pendQ);pendQ=null;}}
 }
+// ---- focus / cover activity controller ----
 let focused=document.hasFocus(),loseExt=null;
 function covered(){
 if(document.getElementById("cc-session")||document.getElementById("cc-black")||document.getElementById("cc-harderr"))return true;
-const c=document.getElementById("crash");return !!(c&&!c.hidden);
-}
+const c=document.getElementById("crash");return !!(c&&!c.hidden);}
 function update(){
 const cov=covered();
 cv.style.visibility=cov?"hidden":"";
@@ -167,9 +179,8 @@ if(cov){if(raf){cancelAnimationFrame(raf);raf=0;}saveCfg();
 if(!gl.isContextLost()){loseExt=loseExt||gl.getExtension("WEBGL_lose_context");if(loseExt)loseExt.loseContext();}
 return;}
 if(gl.isContextLost()){if(loseExt)loseExt.restoreContext();return;}
-if(!document.hidden&&focused){if(!raf){lastRender=performance.now();ema=disp;nextAt=Math.max(nextAt,performance.now()+600);raf=requestAnimationFrame(frame);}}
-else if(raf){cancelAnimationFrame(raf);raf=0;saveCfg();}
-}
+if(!document.hidden&&focused){if(!raf){lastRender=performance.now();ema=nativeMs;nextAt=Math.max(nextAt,performance.now()+600);startProbe();raf=requestAnimationFrame(frame);}}
+else if(raf){cancelAnimationFrame(raf);raf=0;saveCfg();}}
 addEventListener("focus",()=>{focused=true;update();},{passive:true});
 addEventListener("blur",()=>{focused=false;update();},{passive:true});
 document.addEventListener("visibilitychange",update);
@@ -179,11 +190,13 @@ const cr=document.getElementById("crash");if(cr)mo.observe(cr,{attributes:true,a
 window.__ccScene={
 get fps(){return renderFps},get drawMs(){return drawMs},get gpuMs(){return gpuMs},get quality(){return quality},
 get tier(){return LOW?"low":"high"},get bloom(){return bloomGain},get flow(){return flowSpeed},
-get fpsCap(){return fpsCap},get paused(){return paused},get state(){return document.hidden?"hidden":!focused?"blur":covered()?"covered":paused?"paused":"run"},
+get fpsCap(){return fpsCap},get paused(){return paused},get hz(){return nativeHz},get probing(){return probing},
+get state(){return document.hidden?"hidden":!focused?"blur":covered()?"covered":paused?"paused":probing?"probe":"run"},
 set quality(v){quality=Math.min(QMAX,Math.max(QMIN,v));auto=false;resize();queueSave();},
 set bloom(v){bloomGain=v;queueSave();},set flow(v){flowSpeed=v;queueSave();},
-set fpsCap(v){fpsCap=Math.min(120,Math.max(0,v));queueSave();},
-set pause(v){paused=!!v;},get auto(){return auto},set auto(v){auto=!!v;queueSave();},strike(){spawn(performance.now());},
+set fpsCap(v){fpsCap=Math.min(240,Math.max(0,v));queueSave();},
+set pause(v){paused=!!v;},get auto(){return auto},set auto(v){auto=!!v;queueSave();},
+probe(){startProbe();},strike(){spawn(performance.now());},
 clear(){try{document.cookie=CK+"=;max-age=0;path=/";}catch(_){}}};
 update();
 }catch(e){const cv=document.getElementById("fx");if(cv)cv.remove();}
