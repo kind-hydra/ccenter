@@ -6,15 +6,15 @@ use sodiumoxide::crypto::box_;
 use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tiny_http::{Header, Method, Response, Server};
+use crate::http::{Header, Method, Request, Response};
 const MAX_WORKERS: usize = 32; const MAX_QUEUE: usize = 128;
 const MAX_MAP: usize = 10_000; const MAX_SEEN: usize = 20_000;
 const POW_BITS: u32 = 16; const POW_TTL_MS: i64 = 120_000; const TOKEN_TTL_MS: i64 = 900_000;
 const REPLAY_WINDOW_MS: i64 = 120_000; const SEEN_TTL_MS: i64 = 260_000; const RATE_STALE_MS: i64 = 600_000;
-const REG_MAX: u32 = 5; const REG_WINDOW_MS: i64 = 600_000; const MAX_BODY_BYTES: u64 = 12 * 1024 * 1024;
+const REG_MAX: u32 = 5; const REG_WINDOW_MS: i64 = 600_000; const MAX_BODY_BYTES: u64 = 64 * 1024;
 pub struct State {
     sk: box_::SecretKey, origin: String, trust_cf: bool, app_hash: String, core_hash: Mutex<String>,
     seen: Mutex<HashMap<String, i64>>, pow: Mutex<HashMap<String, (i64, u32)>>, tokens: Mutex<HashMap<String, i64>>,
@@ -40,22 +40,24 @@ fn cors(o: &str) -> Vec<Header> { vec![
     hdr_safe(b"Access-Control-Allow-Headers", b"Content-Type, X-App-Hash"),
     hdr_safe(b"Access-Control-Expose-Headers", b"X-App-Hash"),
     hdr_safe(b"Vary", b"Origin")] }
-fn respond(req: tiny_http::Request, code: u16, body: String, st: &State) {
+fn respond(req: Request, code: u16, body: String, st: &State) {
     let mut r = Response::from_string(body).with_status_code(code)
         .with_header(hdr_safe(b"Content-Type", b"application/json"))
         .with_header(hdr_safe(b"X-App-Hash", st.app_hash.as_bytes()))
         .with_header(hdr_safe(b"X-Content-Type-Options", b"nosniff"))
         .with_header(hdr_safe(b"Referrer-Policy", b"no-referrer"))
-        .with_header(hdr_safe(b"Cache-Control", b"no-store"));
+        .with_header(hdr_safe(b"Cache-Control", b"no-store"))
+.with_header(hdr_safe(b"Connection", b"close"));
     for h in cors(&st.origin) { r = r.with_header(h); }
     let _ = req.respond(r);
 }
-fn read_limited(req: &mut tiny_http::Request, max: u64) -> Result<Vec<u8>> {
-    let mut b = Vec::new(); req.as_reader().take(max + 1).read_to_end(&mut b)?;
+fn read_limited(req: &mut Request, max: u64) -> Result<Vec<u8>> {
+    if let Some(cl) = header_val(req, "Content-Length") { if cl.parse::<u64>().unwrap_or(0) > max { anyhow::bail!("body too large"); } }
+let mut b = Vec::new(); req.as_reader().take(max + 1).read_to_end(&mut b)?;
     anyhow::ensure!(b.len() as u64 <= max, "body too large"); Ok(b)
 }
-fn header_val(req: &tiny_http::Request, name: &str) -> Option<String> {
-    req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str().to_string())
+fn header_val(req: &Request, name: &str) -> Option<String> {
+    req.headers().iter().find(|h| h.field.as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str().to_string())
 }
 fn resolve_ip(peer: Option<IpAddr>, trust_cf: bool, cf: &str, xff: &str) -> String {
     if trust_cf && !cf.is_empty() { return cf.to_string(); }
@@ -65,24 +67,40 @@ fn resolve_ip(peer: Option<IpAddr>, trust_cf: bool, cf: &str, xff: &str) -> Stri
     }
     "0.0.0.0".into()
 }
-fn client_ip(req: &tiny_http::Request, trust_cf: bool) -> String {
+fn client_ip(req: &Request, trust_cf: bool) -> String {
     resolve_ip(req.remote_addr().map(|s| s.ip()), trust_cf,
         &header_val(req, "CF-Connecting-IP").unwrap_or_default(), &header_val(req, "X-Forwarded-For").unwrap_or_default())
 }
 fn take_bucket(m: &Mutex<HashMap<String, (f64, i64)>>, key: &str, burst: f64, per_ms: f64, now: i64) -> bool {
     let mut g = lock(m);
-    g.retain(|_, (_, ts)| now - *ts < RATE_STALE_MS);
-    if g.len() >= MAX_MAP { if let Some(k) = g.iter().min_by_key(|(_, (_, ts))| *ts).map(|(k, _)| k.clone()) { g.remove(&k); } }
+    static SWEEP: AtomicI64 = AtomicI64::new(0);
+if now - SWEEP.load(SeqCst) > 5000 { SWEEP.store(now, SeqCst); g.retain(|_, (_, ts)| now - *ts < RATE_STALE_MS); }
+    if g.len() >= MAX_MAP { let mut v: Vec<(String,i64)> = g.iter().map(|(k,(_,ts))|(k.clone(),*ts)).collect();
+v.sort_unstable_by_key(|(_,ts)|*ts); for (k,_) in v.iter().take(MAX_MAP/10) { g.remove(k); } }
     let e = g.entry(key.to_string()).or_insert((burst, now));
     let (t, last) = e;
     *t = (*t + (now - *last).max(0) as f64 * per_ms).min(burst); *last = now;
     if *t >= 1.0 { *t -= 1.0; true } else { false }
 }
 fn version_ok(st: &State, v: &str) -> bool { if v == st.app_hash { return true; } let cv = lock(&st.core_hash); !cv.is_empty() && v == *cv }
-fn core_version() -> String { std::env::var("CCENTER_CORE_VERSION").ok().filter(|s| !s.is_empty())
-    .or_else(|| std::fs::read_to_string(config::state_path("core.version")).ok()).map(|s| s.trim().to_string()).unwrap_or_default() }
+fn core_version() -> String {
+if let Ok(v) = std::env::var("CCENTER_CORE_VERSION") { if !v.is_empty() { return v; } }
+static C: Mutex<Option<(SystemTime, String)>> = Mutex::new(None);
+let mt = std::fs::metadata(config::state_path("core.version")).and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
+let mut g = lock(&C);
+if let Some((cmt, v)) = g.as_ref() { if *cmt == mt { return v.clone(); } }
+let v = std::fs::read_to_string(config::state_path("core.version")).map(|s| s.trim().to_string()).unwrap_or_default();
+*g = Some((mt, v.clone())); v
+}
 fn sha256_hex(b: &[u8]) -> String { sodiumoxide::crypto::hash::sha256::hash(b).as_ref().iter().map(|x| format!("{x:02x}")).collect() }
-fn main_hash() -> String { std::fs::read(config::state_path("main.js")).map(|b| sha256_hex(&b)).unwrap_or_default() }
+fn main_cached() -> (Vec<u8>, String) {
+static C: Mutex<Option<(SystemTime, u64, Vec<u8>, String)>> = Mutex::new(None);
+let (mt, len) = match std::fs::metadata(config::state_path("main.js")) { Ok(m) => (m.modified().unwrap_or(UNIX_EPOCH), m.len()), Err(_) => (UNIX_EPOCH, 0) };
+let mut g = lock(&C);
+if let Some((cmt, clen, b, h)) = g.as_ref() { if *cmt == mt && *clen == len { return (b.clone(), h.clone()); } }
+match std::fs::read(config::state_path("main.js")) { Ok(b) => { let h = sha256_hex(&b); *g = Some((mt, len, b.clone(), h.clone())); (b, h) } Err(_) => (Vec::new(), String::new()) }
+}
+fn main_hash() -> String { main_cached().1 }
 fn hexdec(s:&str)->Option<Vec<u8>>{ if s.len()%2!=0{return None;} (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).ok()).collect() }
 fn decode_payload(v:&Value)->Option<Value>{
 if v["vm"].as_u64()!=Some(1){ return None; }
@@ -118,17 +136,39 @@ if e["langs"].as_u64() == Some(0) { score += 5; }
 if e["plugins"].as_u64() == Some(0) { score += 5; }
 (score, f)
 }
-fn handle(mut req: tiny_http::Request, st: Arc<State>) {
+static INFLIGHT: AtomicUsize = AtomicUsize::new(0);
+static IP_FLIGHT: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+struct FlightGuard { ip: String }
+impl Drop for FlightGuard {
+fn drop(&mut self) {
+INFLIGHT.fetch_sub(1, SeqCst);
+let mut m = lock(&IP_FLIGHT);
+if let Some(map) = m.as_mut() { if let Some(e) = map.get_mut(&self.ip) { *e = e.saturating_sub(1); if *e == 0 { map.remove(&self.ip); } } }
+}
+}
+fn handle(mut req: Request, st: Arc<State>) {
     let now = now_ms(); let ip = client_ip(&req, st.trust_cf);
     let url = req.url().to_string(); let path = url.split('?').next().unwrap_or("").to_string();
     if *req.method() == Method::Options {
-        let mut r = Response::empty(204).with_header(hdr_safe(b"Access-Control-Max-Age", b"600"));
+        let mut r = Response::empty(204).with_header(hdr_safe(b"Access-Control-Max-Age", b"600")).with_header(hdr_safe(b"Connection", b"close"));
         for h in cors(&st.origin) { r = r.with_header(h); } let _ = req.respond(r); return;
     }
     if *req.method() == Method::Post {
         if let Some(o) = header_val(&req, "Origin") { if o != st.origin { respond(req, 403, "{\"error\":\"origin\"}".into(), &st); return; } }
     }
     let m = req.method().clone();
+let _flight = if m != Method::Post { None } else {
+const PER_IP: u32 = 4;
+let cap = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8).clamp(4, 32).saturating_sub(2).max(2);
+let g = INFLIGHT.fetch_add(1, SeqCst);
+let n = { let mut mm = lock(&IP_FLIGHT); let map = mm.get_or_insert_with(HashMap::new); let e = map.entry(ip.clone()).or_insert(0); *e += 1; *e };
+if g >= cap || n > PER_IP {
+INFLIGHT.fetch_sub(1, SeqCst);
+{ let mut mm = lock(&IP_FLIGHT); if let Some(map) = mm.as_mut() { if let Some(e) = map.get_mut(&ip) { *e = e.saturating_sub(1); if *e == 0 { map.remove(&ip); } } } }
+respond(req, 503, "{\"error\":\"busy\"}".into(), &st); return;
+}
+Some(FlightGuard { ip: ip.clone() })
+};
     if m == Method::Get && path == "/health" { respond(req, 200, "{\"ok\":true}".into(), &st); return; }
     if m == Method::Get && path == "/challenge" {
         if !take_bucket(&st.pub_rate, &ip, 30.0, 0.005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
@@ -171,13 +211,14 @@ if m == Method::Get && path == "/captcha" {
     }
     if m == Method::Get && path == "/main.js" {
         if !take_bucket(&st.pub_rate, &ip, 30.0, 0.005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
-        match std::fs::read(config::state_path("main.js")) {
-            Ok(b) => { let mut r = Response::from_data(b).with_status_code(200)
+        let (mb, _) = main_cached(); if !mb.is_empty() { match Ok::<Vec<u8>, std::io::Error>(mb) {
+Ok(b) => { let mut r = Response::from_data(b).with_status_code(200)
                 .with_header(hdr_safe(b"Content-Type", b"application/javascript"))
                 .with_header(hdr_safe(b"Cache-Control", b"no-cache"))
-                .with_header(hdr_safe(b"X-App-Hash", st.app_hash.as_bytes()));
+                .with_header(hdr_safe(b"X-App-Hash", st.app_hash.as_bytes()))
+.with_header(hdr_safe(b"Connection", b"close"));
                 for h in cors(&st.origin) { r = r.with_header(h); } let _ = req.respond(r); }
-            Err(_) => respond(req, 404, "{}".into(), &st) } return;
+            Err(_) => respond(req, 404, "{}".into(), &st) } } else { respond(req, 404, "{}".into(), &st); } return;
     }
     if m == Method::Post && path == "/pow" {
         if !take_bucket(&st.tok_rate, &ip, 20.0, 0.002, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
@@ -188,7 +229,7 @@ if m == Method::Get && path == "/captcha" {
             match p.get(ch) { Some((_, d)) => crypto::lz_bits(&crypto::pow_hash(ch, nonce as u32)) >= *d, None => false } };
         if !ok { respond(req, 403, "{\"error\":\"pow\"}".into(), &st); return; }
         lock(&st.pow).remove(ch);
-        let tok = crypto::rand_hex16(); lock(&st.tokens).insert(tok.clone(), now + TOKEN_TTL_MS); lock(&st.pow_ok).insert(ip.clone(), now);
+        let tok = crypto::rand_hex16(); { let mut t = lock(&st.tokens); if t.len() >= MAX_MAP { if let Some(k) = t.iter().min_by_key(|(_, e)| **e).map(|(k, _)| k.clone()) { t.remove(&k); } } t.insert(tok.clone(), now + TOKEN_TTL_MS); } lock(&st.pow_ok).insert(ip.clone(), now);
         respond(req, 200, json!({"token": tok}).to_string(), &st); return;
     }
     if m == Method::Post && (path == "/register" || path == "/auth" || path == "/bootstrap" || path == "/rpc" || path == "/session") {
@@ -198,7 +239,8 @@ if m == Method::Get && path == "/captcha" {
         let (e, n, c, tok) = match (w["e"].as_str(), w["n"].as_str(), w["c"].as_str(), w["tok"].as_str()) {
             (Some(e), Some(n), Some(c), Some(t)) => (e, n, c, t), _ => { respond(req, 400, "{}".into(), &st); return; } };
         { let mut t = lock(&st.tokens); t.retain(|_, exp| *exp > now); if !t.contains_key(tok) { respond(req, 403, "{\"error\":\"token\"}".into(), &st); return; } }
-        { let mut s = lock(&st.seen); s.retain(|_, exp| *exp > now); if s.contains_key(n) { respond(req, 403, "{\"error\":\"security\"}".into(), &st); return; } }
+        { let mut s = lock(&st.seen); static SW: AtomicI64 = AtomicI64::new(0);
+if now - SW.load(SeqCst) > 5000 { SW.store(now, SeqCst); s.retain(|_, exp| *exp > now); } if s.contains_key(n) { respond(req, 403, "{\"error\":\"security\"}".into(), &st); return; } }
         let plain = match crypto::open_wire(&st.sk, e, n, c) { Ok(p) => p, Err(_) => { respond(req, 403, "{\"error\":\"security\"}".into(), &st); return; } };
         let mm: Value = match serde_json::from_slice(&plain) { Ok(v) => v, Err(_) => { respond(req, 400, "{}".into(), &st); return; } };
         let ts = mm["ts"].as_i64().unwrap_or(0);
@@ -249,25 +291,38 @@ pub fn serve(listener: std::net::TcpListener, origin: String, sk: box_::SecretKe
     serve_with_state(listener, st)
 }
 pub(crate) fn serve_with_state(listener: std::net::TcpListener, st: Arc<State>) -> Result<()> {
-    let server = Arc::new(Server::from_listener(listener, None).map_err(|e| anyhow::anyhow!("server: {e}"))?);
-    let queue = Arc::new((Mutex::new(VecDeque::new()), Condvar::new()));
-    let active = Arc::new(AtomicUsize::new(0));
-    for _ in 0..MAX_WORKERS {
-        let (st, q, act) = (st.clone(), queue.clone(), active.clone());
-        std::thread::spawn(move || loop {
-            let req = { let (l, cv) = &*q; let mut g = l.lock().unwrap(); while g.is_empty() { g = cv.wait(g).unwrap(); } g.pop_front() };
-            if let Some(req) = req { handle(req, st.clone()); act.fetch_sub(1, SeqCst); }
-        });
-    }
-    loop {
-        match server.try_recv() {
-            Ok(Some(req)) => { let (l, cv) = &*queue; let mut g = l.lock().unwrap();
-                if g.len() >= MAX_QUEUE { drop(g); respond(req, 503, "{\"error\":\"busy\"}".into(), &st); }
-                else { active.fetch_add(1, SeqCst); g.push_back(req); cv.notify_one(); } }
-            _ => std::thread::sleep(Duration::from_millis(2)),
-        }
-    }
+let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8).clamp(4, MAX_WORKERS);
+let queue = Arc::new((Mutex::new(VecDeque::<(std::net::TcpStream, String)>::new()), Condvar::new()));
+let active = Arc::new(AtomicUsize::new(0));
+static CONNS: AtomicUsize = AtomicUsize::new(0);
+for _ in 0..workers {
+let (st, q, act) = (st.clone(), queue.clone(), active.clone());
+let _ = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || loop {
+let item = { let (l, cv) = &*q; let mut g = l.lock().unwrap(); while g.is_empty() { g = cv.wait(g).unwrap(); } g.pop_front() };
+if let Some((stream, _ip)) = item {
+let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+match crate::http::parse(stream, Duration::from_secs(5), Duration::from_secs(8)) {
+Ok(req) => handle(req, st.clone()),
+Err(_) => {}
 }
+}));
+CONNS.fetch_sub(1, SeqCst); act.fetch_sub(1, SeqCst);
+}
+});
+}
+let global_cap = workers * 8;
+loop {
+let (stream, _peer) = match listener.accept() { Ok(x) => x, Err(_) => { std::thread::sleep(Duration::from_millis(50)); continue; } };
+if CONNS.fetch_add(1, SeqCst) >= global_cap { CONNS.fetch_sub(1, SeqCst); let _ = crate::http::reject(stream, 503); continue; }
+let _ = stream.set_nodelay(true);
+let (l, cv) = &*queue; let mut q = l.lock().unwrap();
+if q.len() >= MAX_QUEUE { drop(q); CONNS.fetch_sub(1, SeqCst); let _ = crate::http::reject(stream, 503); continue; }
+active.fetch_add(1, SeqCst);
+q.push_back((stream, _peer.ip().to_string())); cv.notify_one();
+}
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*; use std::io::Write; use std::net::{TcpListener, TcpStream};

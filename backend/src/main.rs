@@ -1,4 +1,5 @@
-mod config; mod crypto; mod users; mod captcha; mod rpc; mod tunnel;
+mod config; mod crypto; mod users; mod captcha; mod http;
+mod rpc; mod tunnel;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use config::Config;
@@ -21,6 +22,15 @@ fn main() -> Result<()> {
 }
 fn run(cfg: Config) -> Result<()> {
     crypto::init();
+    unsafe {
+        let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) == 0 {
+            let want = lim.rlim_max.min(65536).max(lim.rlim_cur);
+            lim.rlim_cur = want;
+            libc::setrlimit(libc::RLIMIT_NOFILE, &lim);
+            eprintln!("nofile limit: {want}");
+        }
+    }
     unsafe {
         libc::signal(libc::SIGTERM, on_sig as extern "C" fn(libc::c_int) as libc::sighandler_t);
         libc::signal(libc::SIGINT,  on_sig as extern "C" fn(libc::c_int) as libc::sighandler_t);
@@ -59,3 +69,6 @@ fn keygen() -> Result<()> {
     println!("wrote keys/laptop.key + frontend/src/pinned.mjs — rebuild & push frontend");
     Ok(())
 }
+
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
