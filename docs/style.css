@@ -116,3 +116,7 @@ body.nf .bg{filter:grayscale(1)}
 #step-captcha{position:relative}
 .cap-x{position:absolute;top:6px;right:8px;background:none;border:none;color:inherit;opacity:.5;font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px;z-index:1}
 .cap-x:hover{opacity:1;background:rgba(127,127,127,.15)}
+
+.cap-back-row{display:flex;justify-content:flex-end;margin-bottom:4px}
+.cap-x{position:static;background:none;border:none;color:inherit;opacity:.55;cursor:pointer;padding:4px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center}
+.cap-x:hover{opacity:1;background:rgba(127,127,127,.15)}
