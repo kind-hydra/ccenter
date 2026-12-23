@@ -120,3 +120,7 @@ body.nf .bg{filter:grayscale(1)}
 .cap-back-row{display:flex;justify-content:flex-end;margin-bottom:4px}
 .cap-x{position:static;background:none;border:none;color:inherit;opacity:.55;cursor:pointer;padding:4px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center}
 .cap-x:hover{opacity:1;background:rgba(127,127,127,.15)}
+
+#step-captcha .cap-back-row{display:flex;justify-content:flex-end;align-items:center;width:100%;align-self:stretch;margin:0 0 6px;position:static}
+#step-captcha .cap-x{position:static;top:auto;right:auto;left:auto;background:none;border:none;color:inherit;opacity:.55;cursor:pointer;padding:4px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;line-height:0}
+#step-captcha .cap-x:hover{opacity:1;background:rgba(127,127,127,.15)}
