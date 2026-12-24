@@ -16,3 +16,7 @@ test("verified -> black screen", () => { assert.match(main, /function blackScree
 test("no messaging in client", () => assert.doesNotMatch(main, /\/send|\/messages|\/upload|\/edit|\/delete|buildMsg|function poll/));
 test("chat section removed", () => { assert.doesNotMatch(html, /<section id="app"/); assert.doesNotMatch(html, /id="msgs"/); });
 test("core has no attest/assess", () => { const c = src("core.mjs"); assert.doesNotMatch(c, /\/attest|assess\(/); assert.match(c, /solvePow/); });
+test("Enter submits username and captcha inputs", () => {
+  assert.match(main, /username\.onkeydown[\s\S]*?tc\?\.click\(\)/);
+  assert.match(main, /captcha\.onkeydown[\s\S]*?\$\("create"\)\.click\(\)/);
+});
