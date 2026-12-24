@@ -115,6 +115,6 @@ body.nf .bg{filter:grayscale(1)}
 
 
 /* cap-back consolidated */
-.cap-back-row{display:flex;justify-content:flex-end;width:100%;margin:0 0 2px}
+.cap-back-row{display:flex;justify-content:flex-start;width:100%;margin:0 0 2px}
 #step-captcha .cap-x{width:auto;flex:0 0 auto;position:static;background:none;border:none;color:inherit;opacity:.55;cursor:pointer;padding:4px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;line-height:0}
 #step-captcha .cap-x:hover{opacity:1;background:rgba(127,127,127,.15)}
