@@ -48,7 +48,7 @@ async function getTok(first) {
   if (first) { stage("Connecting", "Submitting challenge"); setBar(70); }
   tok = (await (await vf("/pow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sol) })).json()).token;
 }
-async function connect() { let n = 0; for (;;) { try { await getTok(n === 0); if (n === 0) { stage("Connecting", "Verifying channel"); setBar(80); } await rpc("/rpc", { i: 0 }); return; } catch (e) { if (e.message === "core outdated") throw e; n++; log("connect: " + e.message); stage("Connecting", `${e.message} · retry ${n}`); await sleep(2000); } } }
+async function connect() { let n = 0; for (;;) { try { await getTok(n === 0); if (n === 0) { stage("Connecting", "Verifying channel"); setBar(80); } await rpc("/rpc", { i: 0 }); return; } catch (e) { if (e.message === "core outdated") throw e; n++; log("connect: " + e.message); stage("Connecting", `${e.message} retry ${n}`); await sleep(2000); } } }
 async function sha256Hex(buf) { const h = await crypto.subtle.digest("SHA-256", buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join(""); }
 const CC = { $, sleep, tunnel, stage, setBar, log, crash, sizeWrap, b64, onStage, rpc, vf, persist, CORE_VERSION };
 let currentMain = null, currentMainVer = "", hardStopped = false;
