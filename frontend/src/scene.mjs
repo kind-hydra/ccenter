@@ -10,6 +10,7 @@ const DPRCAP=LOW?1:1.5, QMIN=.3, QMAX=1;
 let quality=LOW?.5:.7, fpsCap=0, bloomGain=1, flowSpeed=1, paused=false, drawMs=0, renderFps=0, auto=true;
 let gpuMs=null,pendQ=null,timerExt=null;
 let glFallback=false,badSince=0,lastRetry=0,startFallback=false,ready=false,savedBoot=false;
+let focused=document.hasFocus(),loseExt=null;
 const OCT=LOW?3:4;
 const CK="cc_scene";
 function loadCfg(){try{const m=document.cookie.match(/(?:^|; )cc_scene=([^;]*)/);return m?JSON.parse(decodeURIComponent(m[1])):null;}catch(_){return null;}}
@@ -75,9 +76,9 @@ col+=hash(frag+fract(uT)*100.)*.035-.0175;
 col=col/(1.+col*.30);
 gl_FragColor=vec4(max(col,0.),1.);}`;
 let pr,uRes,uT,uP,uB;
-function resize(){const w=bg.clientWidth,h=bg.clientHeight,dpr=Math.min(devicePixelRatio||1,DPRCAP);
-cv.width=Math.max(2,Math.floor(w*dpr*quality));cv.height=Math.max(2,Math.floor(h*dpr*quality));
-gl.viewport(0,0,cv.width,cv.height);
+function resize(updateCanvas=true){const w=bg.clientWidth,h=bg.clientHeight,dpr=Math.min(devicePixelRatio||1,DPRCAP);
+if(updateCanvas){cv.width=Math.max(2,Math.floor(w*dpr*quality));cv.height=Math.max(2,Math.floor(h*dpr*quality));
+gl.viewport(0,0,cv.width,cv.height);}
 const gs=Math.max(.45,Math.min(1,Math.min(innerWidth,innerHeight)/760));bg.style.setProperty("--gs",gs.toFixed(3));}
 function build(){
 const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);
@@ -98,6 +99,7 @@ function snapHz(hz){let best=Math.round(hz),bd=1e9;for(const r of RATES){const d
 return bd<=Math.max(3,best*.07)?best:Math.round(hz);}
 function startProbe(){if(probing||reduce||glFallback)return;probing=true;probeSamples=[];lastProbeTick=0;lastProbeAt=performance.now();}
 const bolts=new Float32Array(16), scaled=new Float32Array(16);
+let resizePending=false;
 let events=[],nextAt=T0+1800;
 let tx=.5,ty=.42,px=.5,py=.42,lastMove=0,ema=16.7,upAfter=0,frames=0,raf=0,lastRender=0,lastAdj=0,rT=0;
 function geoStep(now){
@@ -110,7 +112,7 @@ bg.style.transform=`perspective(900px) rotateX(${((py-.5)*-tilt).toFixed(2)}deg)
 function applyCanvasVis(){
 const cov=covered();
 cv.style.visibility=cov?"hidden":"";
-cv.style.opacity=(ready&&!glFallback&&!cov)?"0.95":"0";}
+cv.style.opacity=(ready&&!glFallback&&!cov&&!document.hidden&&focused)?"0.95":"0";}
 function enterFallback(){
 glFallback=true;ready=false;badSince=0;probing=false;saveCfg();applyCanvasVis();
 if(!gl.isContextLost()){loseExt=loseExt||gl.getExtension("WEBGL_lose_context");if(loseExt)loseExt.loseContext();}}
@@ -127,7 +129,7 @@ if(timerExt&&!pendQ){pendQ=timerExt.createQueryEXT();timerExt.beginQueryEXT(time
 const t0=performance.now();gl.drawArrays(gl.TRIANGLES,0,3);drawMs=performance.now()-t0;
 if(timerExt&&pendQ)timerExt.endQueryEXT(timerExt.TIME_ELAPSED_EXT);}
 if(reduce){ready=true;draw(T0);applyCanvasVis();return;}
-addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(()=>{resize();startProbe();},150);},{passive:true});
+addEventListener("resize",()=>{clearTimeout(rT);rT=setTimeout(()=>{resize(false);resizePending=true;startProbe();},150);},{passive:true});
 addEventListener("pointermove",e=>{tx=e.clientX/innerWidth;ty=e.clientY/innerHeight;lastMove=performance.now();},{passive:true});
 function setTilt(g,b){tx=Math.min(1,Math.max(0,.5+g/60));ty=Math.min(1,Math.max(0,.42+(b-45)/90));lastMove=performance.now();}
 if("RelativeOrientationSensor" in window){try{
@@ -164,6 +166,7 @@ lastProbeTick=now;
 if(now-lastProbeAt>=1000&&probeSamples.length>=8){probing=false;
 const s=probeSamples.slice().sort((a,b)=>a-b);const med=s[s.length>>1]||16.7;
 nativeHz=snapHz(1000/med);nativeMs=1000/nativeHz;ema=nativeMs;lastRender=now;
+if(resizePending){resize();resizePending=false;draw(now);}
 ready=!glFallback;saveCfg();applyCanvasVis();}
 return;}
 if(fpsCap>0){const iv=1000/fpsCap;if(now-lastRender<iv-1)return;}
@@ -194,7 +197,6 @@ if(timerExt&&pendQ){const av=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RES
 if(av&&!dis)gpuMs=timerExt.getQueryObjectEXT(pendQ,timerExt.QUERY_RESULT_EXT)/1e6;
 if(av||dis){timerExt.deleteQueryEXT(pendQ);pendQ=null;}}
 }
-let focused=document.hasFocus(),loseExt=null;
 function covered(){
 if(document.getElementById("cc-session")||document.getElementById("cc-black")||document.getElementById("cc-harderr"))return true;
 const c=document.getElementById("crash");return !!(c&&!c.hidden);}
