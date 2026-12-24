@@ -20,3 +20,11 @@ test("Enter submits username and captcha inputs", () => {
   assert.match(main, /username\.onkeydown[\s\S]*?tc\?\.click\(\)/);
   assert.match(main, /captcha\.onkeydown[\s\S]*?\$\("create"\)\.click\(\)/);
 });
+test("captcha back arrow shares the setup header", () => {
+  assert.match(html, /<div class="setup-header">[\s\S]*?<h1>#chaos<\/h1>[\s\S]*?<button id="cap-x"[\s\S]*?hidden/);
+  assert.doesNotMatch(html, /<div class="cap-back-row">/);
+  const css = readFileSync(path.join(here, "../static/style.css"), "utf8");
+  assert.match(css, /\.setup-header\{[^}]*justify-content:space-between/);
+  assert.match(css, /#setup \.setup-header #cap-x\.cap-x\{[^}]*width:28px/);
+  assert.match(css, /#setup \.setup-header #cap-x\.cap-x\[hidden\]\{display:none !important\}/);
+});
