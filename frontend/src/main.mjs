@@ -148,7 +148,10 @@ let attested=false;
 async function ensureAttested(){
 if(attested)return true;
 try{ const signals=await collectSignals();
-const nonce=hex(crypto.getRandomValues(new Uint8Array(16)));
+const nc=await vf("/attest-challenge");
+if(!nc.ok)return false;
+const nonce=(await nc.json()).nonce;
+if(!/^[0-9a-f]{32}$/i.test(nonce))return false;
 const b=await encodeAttest(signals,nonce);
 const r=await vf("/attest",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vm:1,n:nonce,b,v:CORE_VERSION})});
 const j=await r.json().catch(()=>({})); attested=!!j.ok; return attested;
