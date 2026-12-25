@@ -28,3 +28,9 @@ test("captcha back arrow shares the setup header", () => {
   assert.match(css, /#setup \.setup-header #cap-x\.cap-x\{[^}]*width:28px/);
   assert.match(css, /#setup \.setup-header #cap-x\.cap-x\[hidden\]\{display:none !important\}/);
 });
+test("captcha image fills its frame without conflicting runtime overrides", () => {
+  const css = readFileSync(path.join(here, "../static/style.css"), "utf8");
+  assert.match(css, /\.captcharow\{[^}]*width:100%/);
+  assert.match(css, /#captcha-img\{[^}]*width:100%[^}]*height:auto[^}]*aspect-ratio:360\/110[^}]*border:0[^}]*border-radius:8px/);
+  assert.match(main, /s\.textContent \+= "\.captcharow\{width:100%\}#captcha-img\{width:100%;height:auto;aspect-ratio:360\/110;object-fit:fill;display:block;border:0;border-radius:8px\}"/);
+});
