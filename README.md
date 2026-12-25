@@ -12,7 +12,7 @@ serves the client bundle. No messaging, no media, no content logging.
     backend/   Rust server (rpc, users, captcha, tunnel, crypto, config) + bin/sync-version
     frontend/  src/*.mjs, static/ (index, style, favicon, 404), tests, build-main.mjs
     docs/      GitHub Pages artifacts (core.js, 404.js, index, style, favicon, 404.html)
-    data/      runtime state, gitignored: users.db, main.js, core.version, version.hash, vm.key, tunnel.txt
+    data/      runtime state, gitignored: users.db, main.js, main.sig, core.version, version.hash, vm.key, tunnel.txt
     logs/      server.log, tunnel.log (gitignored)
     keys/      laptop.key (server identity), serveo_known_hosts (gitignored)
     tests/     static_checks.sh, test_fixes.sh
@@ -31,13 +31,24 @@ The npm install-scripts policy blocks esbuild's postinstall; the `install.js` li
 
 ## Stamp versions + build the frontend
 
+Generate the bundle-signing key once before the first build:
+
+    (cd frontend && npm run generate:bundle-key)
+
+Back up `data/bundle-signing-private.pem` securely. It must not be committed or shared;
+the public key is pinned in `frontend/src/bundlekey.mjs`.
+
     ./backend/target/release/sync-version
-    (cd frontend && npm run build && node build-main.mjs)
+    (cd frontend && npm run build && npm run build:main)
 
 - `sync-version` writes `data/core.version`, `data/version.hash`, `frontend/src/{coreversion,version}.mjs`.
 - `npm run build` emits `docs/core.js`, `docs/404.js`, `data/main.js`, copies `static/*` to `docs/`.
-- `build-main.mjs` obfuscates `data/main.js` (javascript-obfuscator). **Always run it after `npm run build`**
+- `npm run build:main` obfuscates `data/main.js` and writes its ECDSA signature to `data/main.sig`.
+  The frontend verifies this signature against the public key pinned in `core.js` before executing
+  the remotely served bundle. **Always run it after `npm run build`**
   (the plain build overwrites the obfuscated bundle).
+- This signature protects the dynamic bundle against backend/artifact tampering; it does not protect
+  against a compromise of the GitHub Pages frontend that delivers the pinned key and verifier.
 
 There is no root `npm start` / supervisor / `sync-version.sh` anymore — run the binary directly.
 

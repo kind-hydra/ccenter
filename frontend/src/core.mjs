@@ -4,6 +4,7 @@ import { STABLE_URL } from "./config.mjs";
 import * as persist from "./persist.mjs";
 import { CORE_VERSION } from "./coreversion.mjs";
 import { initScene } from "./scene.mjs";
+import { verifyBundle } from "./bundle-integrity.mjs";
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const tunnel = STABLE_URL;
@@ -52,11 +53,12 @@ async function connect() { let n = 0; for (;;) { try { await getTok(n === 0); if
 async function sha256Hex(buf) { const h = await crypto.subtle.digest("SHA-256", buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join(""); }
 const CC = { $, sleep, tunnel, stage, setBar, log, crash, sizeWrap, b64, onStage, rpc, vf, persist, CORE_VERSION };
 let currentMain = null, currentMainVer = "", hardStopped = false;
-async function loadMain(ver, hash) {
+async function loadMain(ver, hash, signature) {
   const res = await vf("/main.js?v=" + encodeURIComponent(ver));
   if (!res.ok) throw new Error("main fetch HTTP " + res.status);
   const buf = await res.arrayBuffer();
   if (hash && (await sha256Hex(buf)) !== hash) throw new Error("main hash mismatch");
+  if (!(await verifyBundle(buf, signature))) throw new Error("main signature invalid");
   const url = URL.createObjectURL(new Blob([buf], { type: "text/javascript" }));
   const mod = await import(url);
   URL.revokeObjectURL(url);
@@ -66,7 +68,7 @@ async function applyBootstrap(b) {
   if (hardStopped) return;
   if (b.core && b.core !== CORE_VERSION) { hardStopped = true; hardError("Server requires core " + b.core + "; this page is " + CORE_VERSION + "."); return; }
   if (!b.main) return; if (b.main === currentMainVer && currentMain) return;
-  const mod = await loadMain(b.main, b.main_hash);
+  const mod = await loadMain(b.main, b.main_hash, b.main_signature);
   if (currentMain && currentMain.unmount) { try { currentMain.unmount(); } catch (_) {} }
   try { await mod.mount(CC); } catch (e) { try { mod.unmount && mod.unmount(); } catch (_) {} throw e; } currentMain = mod; currentMainVer = b.main;
 }

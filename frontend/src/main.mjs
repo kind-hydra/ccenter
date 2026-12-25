@@ -69,22 +69,8 @@ function captchaOverlay(on){
     const sp = document.createElement("div"); sp.className = "cap-spin"; ov.appendChild(sp); row.appendChild(ov); }
   ov.classList.toggle("on", on);
 }
-function envBlocked(){
-  try {
-    const native = f => /\{\s*\[native code\]\s*\}/.test(Function.prototype.toString.call(f));
-    if(navigator.webdriver === true) return true;
-    if(/HeadlessChrome|PhantomJS|Selenium|puppeteer|playwright/i.test(navigator.userAgent)) return true;
-    if(Object.keys(window).some(k => /cdc_|domAutomation|__selenium|__webdriver/.test(k))) return true;
-    if(!native(window.fetch) || !native(Function.prototype.toString) || !native(window.eval)) return true;
-    if(typeof WebAssembly !== "object") return true;
-    return false;
-  } catch(_){ return true; }
-}
 async function captchaGate(){
   try { await rpc("/rpc", { i: 0 }); } catch(e){ return "secure channel not ready — refresh the page"; }
-  if(envBlocked()) return "environment check failed — automated client blocked";
-  try { await vf("/attest", { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" }); }
-  catch(_){ return "verification failed — refresh the page"; }
   return null;
 }
 async function sha256(b){ return new Uint8Array(await crypto.subtle.digest("SHA-256", b)); }
@@ -154,6 +140,7 @@ const nonce=(await nc.json()).nonce;
 if(!/^[0-9a-f]{32}$/i.test(nonce))return false;
 const b=await encodeAttest(signals,nonce);
 const r=await vf("/attest",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vm:1,n:nonce,b,v:CORE_VERSION})});
+if(!r.ok)return false;
 const j=await r.json().catch(()=>({})); attested=!!j.ok; return attested;
 }catch(_){ return false; }
 }
