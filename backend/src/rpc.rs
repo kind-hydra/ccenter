@@ -15,12 +15,13 @@ const MAX_MAP: usize = 10_000; const MAX_SEEN: usize = 20_000;
 const POW_BITS: u32 = 16; const POW_TTL_MS: i64 = 120_000; const TOKEN_TTL_MS: i64 = 900_000;
 const REPLAY_WINDOW_MS: i64 = 120_000; const SEEN_TTL_MS: i64 = 260_000; const RATE_STALE_MS: i64 = 600_000;
 const REG_MAX: u32 = 5; const REG_WINDOW_MS: i64 = 600_000; const MAX_BODY_BYTES: u64 = 64 * 1024;
+const FP_TTL_MS: i64 = 86_400_000; const DRIFT_WINDOW_MS: i64 = 900_000; const DRIFT_LIMIT: u32 = 2;
 pub struct State {
     sk: box_::SecretKey, origin: String, trust_cf: bool, app_hash: String, core_hash: Mutex<String>,
     seen: Mutex<HashMap<String, i64>>, pow: Mutex<HashMap<String, (i64, u32)>>, tokens: Mutex<HashMap<String, i64>>,
     rate: Mutex<HashMap<String, (f64, i64)>>, pub_rate: Mutex<HashMap<String, (f64, i64)>>,
     tok_rate: Mutex<HashMap<String, (f64, i64)>>, capt_rate: Mutex<HashMap<String, (f64, i64)>>,
-    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, attest_nonces: Mutex<HashMap<String, (String, i64)>>, baseline: Mutex<HashMap<String, String>>, fp_users: Mutex<HashMap<String, Vec<String>>>, captcha: Arc<Captcha>, users: Arc<Users>,
+    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, attest_nonces: Mutex<HashMap<String, (String, i64)>>, baseline: Mutex<HashMap<String, String>>, drift_streak: Mutex<HashMap<String, (u32, i64)>>, fp_users: Mutex<HashMap<String, Vec<(String, i64)>>>, captcha: Arc<Captcha>, users: Arc<Users>,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64 }
@@ -28,7 +29,7 @@ fn make_state(origin: String, sk: box_::SecretKey, trust_cf: bool, users: Arc<Us
     Arc::new(State { sk, origin, trust_cf, app_hash, core_hash: Mutex::new(core_version()),
         seen: Mutex::new(HashMap::new()), pow: Mutex::new(HashMap::new()), tokens: Mutex::new(HashMap::new()),
         rate: Mutex::new(HashMap::new()), pub_rate: Mutex::new(HashMap::new()), tok_rate: Mutex::new(HashMap::new()),
-        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), pow_ok: Mutex::new(HashMap::new()), attested: Mutex::new(HashMap::new()), attest_nonces: Mutex::new(HashMap::new()), baseline: Mutex::new(HashMap::new()), fp_users: Mutex::new(HashMap::new()), captcha, users })
+        capt_rate: Mutex::new(HashMap::new()), reg_rate: Mutex::new(HashMap::new()), pow_ok: Mutex::new(HashMap::new()), attested: Mutex::new(HashMap::new()), attest_nonces: Mutex::new(HashMap::new()), baseline: Mutex::new(HashMap::new()), drift_streak: Mutex::new(HashMap::new()), fp_users: Mutex::new(HashMap::new()), captcha, users })
 }
 fn hdr_safe(k: &[u8], v: &[u8]) -> Header {
     let clean: Vec<u8> = v.iter().copied().filter(|b| *b >= 0x20 && *b != 0x7f).collect();
@@ -127,6 +128,43 @@ Some((owner, ts)) => owner == ip && now - ts < 120_000,
 None => false,
 }
 }
+fn valid_attest_signals(s: &Value) -> bool {
+    s["env"].is_object()
+        && s["integrity"].is_object()
+        && s["gpu"].is_object()
+        && s["canvas"].is_string()
+        && s["audio"].is_string()
+}
+fn record_farm_user(st: &State, fp: &str, ip: &str, now: i64) -> usize {
+    let mut users = lock(&st.fp_users);
+    users.retain(|_, entries| entries.iter().any(|(_, seen)| now - *seen < FP_TTL_MS));
+    let entries = users.entry(fp.to_string()).or_default();
+    entries.retain(|(_, seen)| now - *seen < FP_TTL_MS);
+    if let Some((_, seen)) = entries.iter_mut().find(|(owner, _)| owner == ip) {
+        *seen = now;
+    } else {
+        entries.push((ip.to_string(), now));
+    }
+    entries.len()
+}
+fn evaluate_drift(st: &State, ip: &str, fp: &str, now: i64) -> (bool, bool) {
+    let mut baseline = lock(&st.baseline);
+    let mut streak = lock(&st.drift_streak);
+    let base = baseline.entry(ip.to_string()).or_insert_with(|| fp.to_string());
+    let drift = base != fp;
+    *base = fp.to_string();
+    if drift {
+        let count = match streak.get(ip) {
+            Some((count, since)) if now - *since < DRIFT_WINDOW_MS => count.saturating_add(1),
+            _ => 1,
+        };
+        streak.insert(ip.to_string(), (count, now));
+        (true, count >= DRIFT_LIMIT)
+    } else {
+        streak.remove(ip);
+        (false, false)
+    }
+}
 fn evaluate_signals(s: &Value) -> (u32, Vec<&'static str>) {
 let (mut score, mut f) = (0u32, Vec::new());
 let g = &s["gpu"]; let e = &s["env"]; let it = &s["integrity"];
@@ -135,7 +173,7 @@ let ua = e["ua"].as_str().unwrap_or("").to_lowercase();
 if e["webdriver"].as_bool() == Some(true) { score += 100; f.push("webdriver"); }
 if e["cdc"].as_bool() == Some(true) { score += 100; f.push("cdc"); }
 if e["headlessUA"].as_bool() == Some(true) { score += 100; f.push("headless-ua"); }
-if renderer.contains("swiftshader") || renderer.contains("llvmpipe") || renderer.contains("software") { score += 40; f.push("software-gl"); }
+if renderer.contains("swiftshader") || renderer.contains("llvmpipe") || renderer.contains("software") { score += 20; f.push("software-gl"); }
 for k in ["fetch","toString","eval","canvas","webgl","wasm"] { if it[k].as_bool() == Some(false) { score += 60; f.push("hooked"); break; } }
 if ua.contains("chrome") && e["noChrome"].as_bool() == Some(true) { score += 20; f.push("no-chrome-obj"); }
 if ua.contains("windows") && renderer.contains("apple") { score += 30; f.push("ua-gpu-mismatch"); }
@@ -211,12 +249,12 @@ let nonce = v["n"].as_str().unwrap_or("");
 if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) || !take_attest_nonce(&st, &ip, nonce, now) {
 respond(req, 403, "{\"error\":\"attest-challenge\"}".into(), &st); return;
 }
-let signals = match decode_payload(&v) { Some(s) => s, None => { respond(req, 400, "{}".into(), &st); return; } };
+let signals = match decode_payload(&v).filter(valid_attest_signals) { Some(s) => s, None => { respond(req, 400, "{}".into(), &st); return; } };
 let (score, flags) = evaluate_signals(&signals);
 let fp = sha256_hex(format!("{}|{}|{}", signals["gpu"]["webgl"].as_str().unwrap_or(""), signals["canvas"].as_str().unwrap_or(""), signals["audio"].as_str().unwrap_or("")).as_bytes());
-let farm = { let mut fu = lock(&st.fp_users); let en = fu.entry(fp.clone()).or_default(); if !en.contains(&ip) { en.push(ip.clone()); } en.len() };
-let drift = { let mut bl = lock(&st.baseline); let base = bl.entry(ip.clone()).or_insert_with(|| fp.clone()); let d = base != &fp; *base = fp.clone(); d };
-let pass = score < 40 && farm <= 3;
+let farm = record_farm_user(&st, &fp, &ip, now);
+let (drift, drift_suspicious) = evaluate_drift(&st, &ip, &fp, now);
+let pass = score < 40 && farm <= 3 && !drift_suspicious;
 if pass { lock(&st.attested).insert(ip.clone(), now); }
 respond(req, 200, json!({"ok": pass, "score": score, "flags": flags, "farm": farm > 3, "drift": drift}).to_string(), &st); return;
 }
@@ -282,12 +320,14 @@ if now - SW.load(SeqCst) > 5000 { SW.store(now, SeqCst); s.retain(|_, exp| *exp 
             "/auth" => json!({"ok": st.users.verify(mm["user"].as_str().unwrap_or(""), mm["token"].as_str().unwrap_or(""))}),
 "/session" => {
 let bucket = |m: &Mutex<HashMap<String,(f64,i64)>>| lock(m).get(&ip).map(|(tk,ts)| json!({"tokens": tk, "ts": ts})).unwrap_or(Value::Null);
+let farm_count = { let now = now_ms(); lock(&st.fp_users).get(&lock(&st.baseline).get(&ip).cloned().unwrap_or_default())
+    .map(|v| v.iter().filter(|(_, seen)| now - *seen < FP_TTL_MS).count()).unwrap_or(0) };
 json!({
 "ip": ip, "origin": st.origin, "core": core_version(),
 "pow_ok": lock(&st.pow_ok).get(&ip).copied().unwrap_or(0),
 "attested": lock(&st.attested).get(&ip).copied().unwrap_or(0),
 "baseline": lock(&st.baseline).get(&ip).cloned().unwrap_or_default(),
-"farm": lock(&st.fp_users).get(&lock(&st.baseline).get(&ip).cloned().unwrap_or_default()).map(|v| v.len()).unwrap_or(0),
+"farm": farm_count,
 "reg_count": lock(&st.reg_rate).get(&ip).map(|(c,_)| *c).unwrap_or(0),
 "rate": bucket(&st.rate), "pub_rate": bucket(&st.pub_rate), "tok_rate": bucket(&st.tok_rate), "capt_rate": bucket(&st.capt_rate)
 })
@@ -449,5 +489,13 @@ assert!(s >= 100); assert!(f.contains(&"webdriver")); assert!(f.contains(&"softw
 let good = json!({"env":{"webdriver":false,"ua":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120","cdc":false,"touch":0,"cores":8,"mem":8,"langs":2,"plugins":3,"noChrome":false},
 "gpu":{"renderer":"ANGLE (NVIDIA)","webgl":"abc"},"integrity":{"fetch":true,"toString":true,"eval":true,"canvas":true,"webgl":true,"wasm":true},"canvas":"c","audio":"a"});
 let (s2, _) = evaluate_signals(&good); assert!(s2 < 40, "clean score {s2}");
+}
+#[test] fn software_gl_is_advisory_and_not_auto_rejecting() {
+let software = json!({"env":{"webdriver":false,"ua":"Chrome","cdc":false,"touch":0,"cores":8,"mem":8,"langs":2,"plugins":3,"noChrome":false},
+"gpu":{"renderer":"Google SwiftShader","webgl":"abc"},"integrity":{"fetch":true,"toString":true,"eval":true,"canvas":true,"webgl":true,"wasm":true},"canvas":"c","audio":"a"});
+let (score, flags) = evaluate_signals(&software);
+assert_eq!(score, 20);
+assert!(flags.contains(&"software-gl"));
+assert!(valid_attest_signals(&software));
 }
 }
