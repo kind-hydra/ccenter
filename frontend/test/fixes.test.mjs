@@ -11,8 +11,16 @@ test("client exports mount/unmount", () => { assert.match(main, /export function
 test("stored identity server-verified via /auth", () => assert.match(main, /async function load\(\)\{[\s\S]*?rpc\("\/auth"/));
 test("rejected identity cleared", () => assert.match(main, /if\(!r \|\| !r\.ok\)\{ await clearIdentity\(\)/));
 test("registration server-side", () => assert.match(main, /rpc\("\/register"/));
+test("persistent storage prompt follows successful registration", () => {
+  const create = main.slice(main.indexOf("async function create()"), main.indexOf("async function restoreFromFile"));
+  assert.ok(create.indexOf('if(!r.ok)') < create.indexOf("requestBrowserPersist()"));
+});
 test("file restore probes /auth", () => assert.match(main, /rpc\("\/auth", probe\)/));
-test("verified -> black screen", () => { assert.match(main, /function blackScreen\(/); assert.match(main, /background:#000/); });
+test("verified -> black session screen", () => {
+  assert.match(main, /async function showSession\(\)\{[\s\S]*?sessionStyle\(\)/);
+  assert.match(main, /#cc-session\{[^}]*background:#000/);
+  assert.match(main, /if\(await load\(\)\)\{ showSession\(\); return; \}/);
+});
 test("no messaging in client", () => assert.doesNotMatch(main, /\/send|\/messages|\/upload|\/edit|\/delete|buildMsg|function poll/));
 test("chat section removed", () => { assert.doesNotMatch(html, /<section id="app"/); assert.doesNotMatch(html, /id="msgs"/); });
 test("core has no attest/assess", () => { const c = src("core.mjs"); assert.doesNotMatch(c, /\/attest|assess\(/); assert.match(c, /solvePow/); });
