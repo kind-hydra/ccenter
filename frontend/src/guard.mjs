@@ -1,4 +1,4 @@
-import sodium from "../node_modules/libsodium-wrappers/dist/modules/libsodium-wrappers.js";
+import sodium from "libsodium-wrappers";
 export async function solvePow(challengeHex, difficulty, onProgress) {
 await sodium.ready;
 const ch = sodium.from_hex(challengeHex), buf = new Uint8Array(ch.length + 4); buf.set(ch);
