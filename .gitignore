@@ -20,6 +20,7 @@
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/src/*.mjs
+!frontend/generate-bundle-key.mjs
 !frontend/static/index.html
 !frontend/static/style.css
 !frontend/static/favicon.ico

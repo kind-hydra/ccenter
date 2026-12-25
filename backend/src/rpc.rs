@@ -101,6 +101,11 @@ if let Some((cmt, clen, b, h)) = g.as_ref() { if *cmt == mt && *clen == len { re
 match std::fs::read(config::state_path("main.js")) { Ok(b) => { let h = sha256_hex(&b); *g = Some((mt, len, b.clone(), h.clone())); (b, h) } Err(_) => (Vec::new(), String::new()) }
 }
 fn main_hash() -> String { main_cached().1 }
+fn main_signature() -> String {
+    let signature = std::fs::read_to_string(config::state_path("main.sig"))
+        .unwrap_or_default().trim().to_string();
+    if B64.decode(&signature).map(|s| s.len() == 64).unwrap_or(false) { signature } else { String::new() }
+}
 fn hexdec(s:&str)->Option<Vec<u8>>{ if s.len()%2!=0{return None;} (0..s.len()).step_by(2).map(|i|u8::from_str_radix(&s[i..i+2],16).ok()).collect() }
 fn decode_payload(v:&Value)->Option<Value>{
 if v["vm"].as_u64()!=Some(1){ return None; }
@@ -288,7 +293,7 @@ json!({
 })
 }
 
-            "/bootstrap" => { let mh = main_hash(); json!({"core": core_version(), "main": mh, "main_hash": mh}) }
+            "/bootstrap" => { let mh = main_hash(); json!({"core": core_version(), "main": mh, "main_hash": mh, "main_signature": main_signature()}) }
             _ => json!({"data": {"i": mm["i"], "serverTs": now}}),
         };
         reply["rid"] = json!(n);
@@ -403,7 +408,7 @@ mod tests {
         let (s, _, b) = raw(&addr, "POST", "/bootstrap", &[], &bb); assert_eq!(s, 200);
         let r: Value = serde_json::from_str(&b).unwrap(); let rn = box_::Nonce::from_slice(&B64.decode(r["n"].as_str().unwrap()).unwrap()).unwrap();
         let pt = box_::open(&B64.decode(r["c"].as_str().unwrap()).unwrap(), &rn, &pk, &csk3).unwrap();
-        let bv: Value = serde_json::from_slice(&pt).unwrap(); assert!(bv.get("core").is_some()); assert!(bv.get("main_hash").is_some());
+        let bv: Value = serde_json::from_slice(&pt).unwrap(); assert!(bv.get("core").is_some()); assert!(bv.get("main_hash").is_some()); assert!(bv.get("main_signature").is_some());
     }
     #[test] fn http_preflight_and_health_headers() {
         let st = mkst("deadbeefdeadbeef"); let addr = spawn(st);
