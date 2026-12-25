@@ -20,7 +20,7 @@ pub struct State {
     seen: Mutex<HashMap<String, i64>>, pow: Mutex<HashMap<String, (i64, u32)>>, tokens: Mutex<HashMap<String, i64>>,
     rate: Mutex<HashMap<String, (f64, i64)>>, pub_rate: Mutex<HashMap<String, (f64, i64)>>,
     tok_rate: Mutex<HashMap<String, (f64, i64)>>, capt_rate: Mutex<HashMap<String, (f64, i64)>>,
-    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, attest_nonces: Mutex<HashMap<String, i64>>, baseline: Mutex<HashMap<String, String>>, fp_users: Mutex<HashMap<String, Vec<String>>>, captcha: Arc<Captcha>, users: Arc<Users>,
+    reg_rate: Mutex<HashMap<String, (u32, i64)>>, pow_ok: Mutex<HashMap<String, i64>>, attested: Mutex<HashMap<String, i64>>, attest_nonces: Mutex<HashMap<String, (String, i64)>>, baseline: Mutex<HashMap<String, String>>, fp_users: Mutex<HashMap<String, Vec<String>>>, captcha: Arc<Captcha>, users: Arc<Users>,
 }
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as i64 }
@@ -114,6 +114,14 @@ for j in 0..32{ if i+j>=ct.len(){break;} out.push(ct[i+j]^blk.as_ref()[j]); } i+
 if out.len()<3||&out[..3]!=b"\x56\x4d\x01"{return None;}
 serde_json::from_slice(&out[3..]).ok()
 }
+fn take_attest_nonce(st: &State, ip: &str, nonce: &str, now: i64) -> bool {
+let mut n = lock(&st.attest_nonces);
+n.retain(|_, (_, ts)| now - *ts < 120_000);
+match n.remove(nonce) {
+Some((owner, ts)) => owner == ip && now - ts < 120_000,
+None => false,
+}
+}
 fn evaluate_signals(s: &Value) -> (u32, Vec<&'static str>) {
 let (mut score, mut f) = (0u32, Vec::new());
 let g = &s["gpu"]; let e = &s["env"]; let it = &s["integrity"];
@@ -180,10 +188,12 @@ Some(FlightGuard { ip: ip.clone() })
     }
     if m == Method::Get && path == "/attest-challenge" {
 if !take_bucket(&st.pub_rate, &ip, 10.0, 0.0005, now) { respond(req, 429, "{\"error\":\"rate\"}".into(), &st); return; }
+let pow_ok = lock(&st.pow_ok).get(&ip).map(|ts| now - *ts < 900_000).unwrap_or(false);
+if !pow_ok { respond(req, 403, "{\"error\":\"pow\"}".into(), &st); return; }
 let nonce = crypto::rand_hex16();
-{ let mut n = lock(&st.attest_nonces); n.retain(|_, ts| now - *ts < 120_000);
+{ let mut n = lock(&st.attest_nonces); n.retain(|_, (_, ts)| now - *ts < 120_000);
 if n.len() >= MAX_MAP { drop(n); respond(req, 503, "{\"error\":\"busy\"}".into(), &st); return; }
-n.insert(nonce.clone(), now); }
+n.insert(nonce.clone(), (ip.clone(), now)); }
 respond(req, 200, json!({"nonce": nonce}).to_string(), &st); return;
 }
 if m == Method::Post && path == "/attest" {
@@ -192,6 +202,10 @@ let b = match read_limited(&mut req, 8192) { Ok(b) => b, Err(_) => { respond(req
 let v: Value = serde_json::from_slice(&b).unwrap_or(Value::Null);
 let pow_ok = lock(&st.pow_ok).get(&ip).map(|ts| now - *ts < 900_000).unwrap_or(false);
 if !pow_ok { respond(req, 403, "{\"error\":\"pow\"}".into(), &st); return; }
+let nonce = v["n"].as_str().unwrap_or("");
+if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_hexdigit()) || !take_attest_nonce(&st, &ip, nonce, now) {
+respond(req, 403, "{\"error\":\"attest-challenge\"}".into(), &st); return;
+}
 let signals = match decode_payload(&v) { Some(s) => s, None => { respond(req, 400, "{}".into(), &st); return; } };
 let (score, flags) = evaluate_signals(&signals);
 let fp = sha256_hex(format!("{}|{}|{}", signals["gpu"]["webgl"].as_str().unwrap_or(""), signals["canvas"].as_str().unwrap_or(""), signals["audio"].as_str().unwrap_or("")).as_bytes());
@@ -398,6 +412,24 @@ mod tests {
         let (s, h, _) = raw(&addr, "OPTIONS", "/rpc", &[], ""); assert_eq!(s, 204);
         assert!(h.contains("access-control-allow-headers: content-type, x-app-hash")); assert!(h.contains("access-control-max-age: 600"));
         let (s, _, b) = raw(&addr, "POST", "/pow", &[("Origin", "https://evil.example")], "{}"); assert_eq!(s, 403); assert!(b.contains("origin"));
+    }
+    #[test]
+    fn attest_nonce_is_ip_bound_and_single_use() {
+        crypto::init();
+        let st = mkst("attest-nonce-test");
+        let nonce = "ab".repeat(16);
+        st.attest_nonces.lock().unwrap().insert(nonce.clone(), ("127.0.0.1".into(), now_ms()));
+        assert!(take_attest_nonce(&st, "127.0.0.1", &nonce, now_ms()));
+        assert!(!take_attest_nonce(&st, "127.0.0.1", &nonce, now_ms()));
+
+        let other_nonce = "cd".repeat(16);
+        st.attest_nonces.lock().unwrap().insert(other_nonce.clone(), ("127.0.0.2".into(), now_ms()));
+        assert!(!take_attest_nonce(&st, "127.0.0.1", &other_nonce, now_ms()));
+        assert!(!take_attest_nonce(&st, "127.0.0.1", "missing", now_ms()));
+
+        let expired_nonce = "ef".repeat(16);
+        st.attest_nonces.lock().unwrap().insert(expired_nonce.clone(), ("127.0.0.1".into(), now_ms() - 120_001));
+        assert!(!take_attest_nonce(&st, "127.0.0.1", &expired_nonce, now_ms()));
     }
 }
 
