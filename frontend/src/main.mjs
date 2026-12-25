@@ -174,11 +174,11 @@ async function create(){
   const u = $("username").value.trim(); if(!u) return;
   const capt = $("captcha").value.trim(); if(!capt){ $("setuperr").textContent = "solve the captcha"; return; }
   setBusy($("create"), true); $("setuperr").textContent = "";
-  const granted = await requestBrowserPersist();
   try {
     const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2,"0")).join("");
     const r = await rpc("/register", { user: u, token, cid: captchaId, capt });
     if(!r.ok){ if(r.error === "captcha"){ $("setuperr").textContent = "captcha wrong — try again"; loadCaptcha(); setBusy($("create"), false); return; } throw new Error(r.error || "register failed"); }
+    const granted = await requestBrowserPersist();
     me = { user: u, token }; await saveIdentity(me, true, granted); showSession();
   } catch(e){ $("setuperr").textContent = e.message; setBusy($("create"), false); }
 }
