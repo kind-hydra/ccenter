@@ -1,7 +1,7 @@
 mod config; mod crypto; mod users; mod captcha; mod http;
 mod rpc; mod tunnel;
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{ArgAction, Parser, Subcommand};
 use config::Config;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -13,14 +13,32 @@ extern "C" fn on_sig(_: libc::c_int) { STOP.store(true, SeqCst); }
 
 #[derive(Parser)]
 #[command(name = "ccenter", version, about = "verification tunnel server")]
-struct Cli { #[command(subcommand)] cmd: Option<Cmd> }
-#[derive(Subcommand)]
-enum Cmd { Run, Keygen }
-fn main() -> Result<()> {
-    let cfg = Config::load()?;
-    match Cli::parse().cmd.unwrap_or(Cmd::Run) { Cmd::Run => run(cfg), Cmd::Keygen => keygen() }
+struct Cli {
+    /// Increase diagnostic output
+    #[arg(short = 'v', long = "verbose", global = true, action = ArgAction::Count)]
+    verbose: u8,
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
 }
-fn run(cfg: Config) -> Result<()> {
+#[derive(Subcommand)]
+enum Cmd {
+    /// Start the verification tunnel server
+    Run,
+    /// Generate a laptop keypair
+    Keygen,
+    /// Check the local configuration and state
+    Doctor,
+}
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    match cli.cmd.unwrap_or(Cmd::Run) {
+        Cmd::Run => run(Config::load()?, cli.verbose),
+        Cmd::Keygen => keygen(),
+        Cmd::Doctor => doctor(),
+    }
+}
+fn run(cfg: Config, verbose: u8) -> Result<()> {
+    if verbose > 0 { eprintln!("ccenter verbose level: {verbose}"); }
     crypto::init();
     unsafe {
         let mut lim = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -51,6 +69,16 @@ fn run(cfg: Config) -> Result<()> {
     std::thread::sleep(Duration::from_millis(400));
     Ok(())
 }
+fn doctor() -> Result<()> {
+    let cfg = Config::load()?;
+    println!("config: ccenter.toml");
+    println!("owner: {}", cfg.owner);
+    println!("repo: {}", cfg.repo);
+    println!("port: {}", cfg.port);
+    println!("origin: {}", cfg.origin());
+    println!("state: {}", config::state_dir().display());
+    Ok(())
+}
 fn keygen() -> Result<()> {
     crypto::init();
     let (pk, mut sk) = crypto::keygen();
@@ -72,3 +100,22 @@ fn keygen() -> Result<()> {
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cli_accepts_verbose_flag() {
+        let cli = Cli::try_parse_from(["ccenter", "-vv", "run"]).unwrap();
+        assert_eq!(cli.verbose, 2);
+        assert!(matches!(cli.cmd, Some(Cmd::Run)));
+    }
+
+    #[test]
+    fn cli_accepts_verbose_before_subcommand() {
+        let cli = Cli::try_parse_from(["ccenter", "--verbose", "keygen"]).unwrap();
+        assert_eq!(cli.verbose, 1);
+        assert!(matches!(cli.cmd, Some(Cmd::Keygen)));
+    }
+}

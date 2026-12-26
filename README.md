@@ -56,6 +56,14 @@ There is no root `npm start` / supervisor / `sync-version.sh` anymore — run th
 
     nohup ./backend/target/release/ccenter run >> logs/server.log 2>&1 &
 
+CLI:
+
+    ccenter --help
+    ccenter run
+    ccenter keygen
+    ccenter doctor
+    ccenter -v run
+
 Stop:            pkill -f 'release/ccenter'
 Tunnel restart:  pkill -f 'serveo.net'   (the tunnel loop respawns ssh)
 
@@ -96,7 +104,7 @@ Tweaks + adaptive render scale persist in the `cc_scene` cookie.
 ## Users store
 
 SQLite at `data/users.db` (WAL, 0600). Tokens stored as SHA3-256 hashes (`sha3:<hex>`);
-legacy zstd stores are auto-migrated on first open. Constant-time verification.
+constant-time verification.
 
 ## Attest codec key rotation (manual)
 
