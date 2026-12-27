@@ -9,18 +9,17 @@ serves the client bundle. No messaging, no media, no content logging.
 
 ## Layout
 
-    backend/   Rust server (rpc, users, captcha, tunnel, crypto, config) + bin/sync-version
+    backend/   Rust server (rpc, users, captcha, tunnel, crypto, config)
     frontend/  src/*.mjs, static/ (index, style, favicon, 404), tests, build-main.mjs
     docs/      GitHub Pages artifacts (core.js, 404.js, index, style, favicon, 404.html)
-    data/      runtime state, gitignored: users.db, main.js, main.sig, core.version, version.hash, vm.key, tunnel.txt
+    data/      runtime state, gitignored: users.db, main.js, main.sig, core.version, version.hash, vm.key
     logs/      server.log, tunnel.log (gitignored)
     keys/      laptop.key (server identity), serveo_known_hosts (gitignored)
-    tests/     static_checks.sh, test_fixes.sh
     ccenter.toml  port / origin config
 
 ## Prerequisites
 
-Rust (stable), Node.js >= 18, zstd, ssh. Fedora: `sudo dnf install cargo nodejs npm zstd openssh-clients`
+Rust (stable), Node.js >= 18, ssh. Fedora: `sudo dnf install cargo nodejs npm openssh-clients`
 
 ## Build
 
@@ -29,7 +28,7 @@ Rust (stable), Node.js >= 18, zstd, ssh. Fedora: `sudo dnf install cargo nodejs 
 
 The npm install-scripts policy blocks esbuild's postinstall; the `install.js` line installs its binary.
 
-## Stamp versions + build the frontend
+## Build the frontend
 
 Generate the bundle-signing key once before the first build:
 
@@ -38,10 +37,8 @@ Generate the bundle-signing key once before the first build:
 Back up `data/bundle-signing-private.pem` securely. It must not be committed or shared;
 the public key is pinned in `frontend/src/bundlekey.mjs`.
 
-    ./backend/target/release/sync-version
     (cd frontend && npm run build && npm run build:main)
 
-- `sync-version` writes `data/core.version`, `data/version.hash`, `frontend/src/{coreversion,version}.mjs`.
 - `npm run build` emits `docs/core.js`, `docs/404.js`, `data/main.js`, copies `static/*` to `docs/`.
 - `npm run build:main` obfuscates `data/main.js` and writes its ECDSA signature to `data/main.sig`.
   The frontend verifies this signature against the public key pinned in `core.js` before executing
@@ -50,7 +47,7 @@ the public key is pinned in `frontend/src/bundlekey.mjs`.
 - This signature protects the dynamic bundle against backend/artifact tampering; it does not protect
   against a compromise of the GitHub Pages frontend that delivers the pinned key and verifier.
 
-There is no root `npm start` / supervisor / `sync-version.sh` anymore — run the binary directly.
+Run the binary directly; there is no supervisor script.
 
 ## Run
 
@@ -62,7 +59,6 @@ CLI:
     ccenter run
     ccenter keygen
     ccenter doctor
-    ccenter -v run
 
 Stop:            pkill -f 'release/ccenter'
 Tunnel restart:  pkill -f 'serveo.net'   (the tunnel loop respawns ssh)
@@ -86,14 +82,13 @@ Free tier may show a browser interstitial; curl/API traffic is unaffected.
 
 ## Tests
 
-    (cd backend && cargo test --quiet)
+    cargo test --manifest-path backend/Cargo.toml --quiet
     node --test frontend/test/*.test.mjs
-    bash tests/test_fixes.sh
 
 ## Publish (GitHub Pages)
 
 Pages serves `docs/` from `main`. After frontend changes:
-`sync-version` -> `npm run build` -> `node build-main.mjs` -> commit -> push.
+`(cd frontend && npm run build && npm run build:main)` -> commit -> push.
 If CORE_VERSION changed, hard-refresh the site (Ctrl+Shift+R).
 
 ## Devtools

@@ -54,8 +54,8 @@ mod tests {
 
     #[test]
     fn state_path_joins_name() {
-        let p = state_path("chat_state.zst");
-        assert!(p.ends_with("chat_state.zst"));
+        let p = state_path("users.db");
+        assert!(p.ends_with("users.db"));
     }
 
     #[test]

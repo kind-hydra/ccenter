@@ -1,40 +1,12 @@
 use crate::config;
-use std::io::{BufRead, BufReader, Seek};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-fn extract_url(s: &str) -> Option<String> {
-    let mut rest = s;
-    while let Some(start) = rest.find("https://") {
-        let cand = &rest[start..];
-        for dom in [".trycloudflare.com", ".serveousercontent.com"] {
-            if let Some(end) = cand.find(dom) {
-                let url = &cand[..end + dom.len()]; let sub = &url[8..end];
-                if !sub.is_empty() && sub != "api" && !sub.starts_with("api.") && sub != "console" && !sub.starts_with("console.")
-                    && !sub.contains('/') && sub.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') { return Some(url.to_string()); }
-            }
-        }
-        rest = &cand[8..];
-    }
-    None
-}
 pub fn run(port: u16, shared: Arc<Mutex<Option<u32>>>) {
     let backend = std::env::var("TUNNEL").unwrap_or_else(|_| "se".into());
     let tunnel_log = std::path::PathBuf::from("logs/tunnel.log"); let _ = std::fs::create_dir_all("logs");
-    { let lp = tunnel_log.clone();
-      std::thread::spawn(move || { let mut pos = std::fs::metadata(&lp).map(|m| m.len()).unwrap_or(0); loop {
-          if crate::STOP.load(SeqCst) { break; }
-          if let Ok(f) = std::fs::File::open(&lp) {
-              let mut r = BufReader::new(f);
-              if std::fs::metadata(&lp).map(|m| m.len()).unwrap_or(0) < pos { pos = 0; }
-              let _ = r.seek(std::io::SeekFrom::Start(pos));
-              let mut l = String::new();
-              loop { l.clear(); match r.read_line(&mut l) { Ok(0) => break, Ok(n) => { pos += n as u64; if let Some(u) = extract_url(&l) { let _ = std::fs::write(config::state_path("tunnel.txt"), u); } } Err(_) => break } }
-          }
-          std::thread::sleep(Duration::from_millis(300));
-      } }); }
     std::thread::spawn(move || loop {
         if crate::STOP.load(SeqCst) { break; }
         let _ = std::fs::create_dir_all(config::state_dir());
@@ -61,15 +33,4 @@ pub fn run(port: u16, shared: Arc<Mutex<Option<u32>>>) {
         if crate::STOP.load(SeqCst) { break; }
         std::thread::sleep(Duration::from_secs(3));
     });
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test] fn extract_url_allowlist() {
-        assert_eq!(extract_url("Forwarding HTTP traffic from https://ccenter.serveousercontent.com"), Some("https://ccenter.serveousercontent.com".into()));
-        assert_eq!(extract_url("see https://example.com then https://my-app.serveousercontent.com ok"), Some("https://my-app.serveousercontent.com".into()));
-        assert_eq!(extract_url("https://api.trycloudflare.com"), None);
-        assert_eq!(extract_url("https://bad host.trycloudflare.com"), None);
-        assert_eq!(extract_url("no urls"), None);
-    }
 }

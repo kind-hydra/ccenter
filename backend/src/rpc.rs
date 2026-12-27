@@ -388,7 +388,7 @@ mod tests {
     fn tmpusers(tag: &str) -> Arc<Users> {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let p = std::env::temp_dir().join(format!("cc-min-{tag}-{}-{}", std::process::id(), SEQ.fetch_add(1, SeqCst)));
-        let _ = std::fs::remove_dir_all(&p); std::fs::create_dir_all(&p).unwrap(); Arc::new(Users::with_dir(p, false)) }
+        let _ = std::fs::remove_dir_all(&p); std::fs::create_dir_all(&p).unwrap(); Arc::new(Users::with_dir(p)) }
     fn mkst(app: &str) -> Arc<State> { crypto::init(); make_state("https://x.github.io".into(), box_::gen_keypair().1, false, tmpusers(app), Arc::new(Captcha::new()), app.into()) }
     #[test] fn version_ok_app_and_core() { let st = mkst("aaaaaaaaaaaaaaaa"); *lock(&st.core_hash) = "cccccccccccccccc".into();
         assert!(version_ok(&st, "aaaaaaaaaaaaaaaa")); assert!(version_ok(&st, "cccccccccccccccc")); assert!(!version_ok(&st, "bbbbbbbbbbbbbbbb")); assert!(!version_ok(&st, "")); }
