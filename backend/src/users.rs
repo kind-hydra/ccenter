@@ -21,8 +21,8 @@ fn set_private(p: &std::path::Path) {
 }
 pub struct Users { db: Mutex<Connection> }
 impl Users {
-pub fn new() -> Self { Self::with_dir(config::state_dir(), true) }
-pub(crate) fn with_dir(dir: PathBuf, _legacy_fallback: bool) -> Self {
+pub fn new() -> Self { Self::with_dir(config::state_dir()) }
+pub(crate) fn with_dir(dir: PathBuf) -> Self {
 let _ = std::fs::create_dir_all(&dir);
 let path = dir.join("users.db");
 let conn = Connection::open(&path).expect("open users.db");
@@ -67,7 +67,7 @@ let _ = std::fs::remove_dir_all(&p); std::fs::create_dir_all(&p).unwrap(); p
 fn register_verify_sha3_and_invalid_inputs() {
 crypto::init();
 let dir = tmpdir("reg");
-let c = Users::with_dir(dir.clone(), false);
+let c = Users::with_dir(dir.clone());
 let good = "a".repeat(64);
 for bad in ["", " ", "has space", "a/b", &"x".repeat(25)] { assert!(c.register(bad, &good).is_err()); }
 for bad_t in ["", "short", &"z".repeat(64), &"a".repeat(31), &"a".repeat(129)] { assert!(c.register("alice", bad_t).is_err()); }
@@ -75,7 +75,7 @@ c.register(" alice_1-2 ", &good).unwrap();
 assert!(c.verify("alice_1-2", &good));
 assert!(!c.verify("alice_1-2", &"b".repeat(64)));
 assert!(c.register("alice_1-2", &"b".repeat(64)).is_err());
-let re = Users::with_dir(dir.clone(), false);
+let re = Users::with_dir(dir.clone());
 assert!(re.verify("alice_1-2", &good));
 let db = Connection::open(dir.join("users.db")).unwrap();
 let h: String = db.query_row("SELECT token_hash FROM users WHERE username = ?1", rusqlite::params!["alice_1-2"], |r| r.get(0)).unwrap();

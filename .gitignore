@@ -41,8 +41,6 @@
 !package.json
 !package-lock.json
 !README.md
-!supervise.sh
-!sync-version.sh
 !.gitignore
 
 # --- hard deny: never commit these, even if a broad ! rule is added later ---
@@ -50,12 +48,8 @@ keys/
 *.key
 .env
 serveo_known_hosts
-chat_state.zst
-chat_state.json
-chat_state.zst.tmp
-media/
+vm.key
 *.log
-tunnel.txt
 node_modules/
 target/
 fix.sh
@@ -63,7 +57,6 @@ bundle.txt
 ccenter-audit-*/
 !LICENSE.txt
 frontend/src/vmkey.mjs
-vm.key
 !frontend/build-main.mjs
 state/
 *.tar.zst
